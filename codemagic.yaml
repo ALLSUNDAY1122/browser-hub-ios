@@ -25,10 +25,16 @@ workflows:
         script: xcodegen generate
       - name: Run unit tests
         script: |
+          set -e
+          # Pick the first available iPhone simulator on this image
+          # (a fixed device name breaks when Codemagic updates Xcode).
+          SIM_ID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "Using simulator: $SIM_ID"
+          test -n "$SIM_ID"
           xcodebuild test \
             -project BrowserHubPoC.xcodeproj \
             -scheme "$XCODE_SCHEME" \
-            -destination 'platform=iOS Simulator,name=iPhone 16'
+            -destination "platform=iOS Simulator,id=$SIM_ID"
       - name: Build unsigned (compile check)
         script: |
           xcodebuild build \
