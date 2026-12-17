@@ -1,0 +1,50 @@
+import Foundation
+import WidgetKit
+
+/// PoC-B: ブックマーク保存。
+/// 保存先は App Groups の UserDefaults（Share Extension / Widget と共有）。
+/// 変更のたびにウィジェットのタイムライン更新を要求する。
+@MainActor
+final class BookmarkStore: ObservableObject {
+    @Published var bookmarks: [Bookmark] = [] {
+        didSet {
+            guard !isLoading else { return }
+            BrowserHubShared.saveBookmarks(bookmarks)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    private var isLoading = false
+
+    init() {
+        reload()
+    }
+
+    /// 共有メニュー等で追加された分を取り込むため、前面復帰時に呼ぶ。
+    func reload() {
+        isLoading = true
+        bookmarks = BrowserHubShared.loadBookmarks()
+        isLoading = false
+    }
+
+    func add(title: String, urlString: String, browser: TargetBrowser, folder: String) {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedURL = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else { return }
+        let bookmark = Bookmark(
+            title: trimmedTitle.isEmpty ? trimmedURL : trimmedTitle,
+            urlString: trimmedURL,
+            browser: browser,
+            folder: folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        bookmarks.insert(bookmark, at: 0)
+    }
+
+    func delete(at offsets: IndexSet) {
+        bookmarks.remove(atOffsets: offsets)
+    }
+
+    func move(from source: IndexSet, to destination: Int) {
+        bookmarks.move(fromOffsets: source, toOffset: destination)
+    }
+}

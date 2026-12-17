@@ -1,0 +1,79 @@
+# Codemagic workflows for Browser Hub PoC
+# Signing pattern follows the existing apps (nomikai-arcade-ios / shiwake-swipe-ios):
+# App Store Connect integration "Codemagic Shiwake Swipe" + automatic app_store signing.
+workflows:
+  poc-test:
+    name: Browser Hub PoC テストビルド
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    environment:
+      xcode: latest
+      vars:
+        XCODE_SCHEME: BrowserHubPoC
+        BUNDLE_ID: "jp.allsunday1122.browserhubpoc"
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Run unit tests
+        script: |
+          xcodebuild test \
+            -project BrowserHubPoC.xcodeproj \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'platform=iOS Simulator,name=iPhone 16'
+      - name: Build unsigned (compile check)
+        script: |
+          xcodebuild build \
+            -project BrowserHubPoC.xcodeproj \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+  testflight:
+    name: Browser Hub PoC TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    # Manual trigger only until the App Store Connect app record exists.
+    integrations:
+      app_store_connect: Codemagic Shiwake Swipe
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: jp.allsunday1122.browserhubpoc
+      xcode: latest
+      vars:
+        XCODE_SCHEME: BrowserHubPoC
+        BUNDLE_ID: "jp.allsunday1122.browserhubpoc"
+        # TODO: fill in after creating the app in App Store Connect
+        APP_STORE_APPLE_ID: "TODO_ASC_APP_ID"
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Bump build number
+        script: |
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID")
+          agvtool new-version -all $((LATEST_BUILD_NUMBER + 1))
+      - name: Apply App Store signing profile
+        script: xcode-project use-profiles --project BrowserHubPoC.xcodeproj
+      - name: Build signed IPA
+        script: |
+          xcode-project build-ipa \
+            --project BrowserHubPoC.xcodeproj \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false

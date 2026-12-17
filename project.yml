@@ -1,0 +1,75 @@
+# XcodeGen project definition for Browser Hub PoC
+# Generate with: xcodegen generate
+# Targets: BrowserHubPoC (app) + BrowserHubShare (Share Extension, PoC-C)
+#          + BrowserHubWidget (WidgetKit, PoC-D) + BrowserHubPoCTests
+# Data sharing between the three uses App Group group.jp.allsunday1122.browserhubpoc
+# (entitlements files in each target folder; the App Group must be enabled
+#  for all three App IDs in the Apple Developer portal before signing).
+name: BrowserHubPoC
+options:
+  bundleIdPrefix: jp.allsunday1122
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  BrowserHubPoC:
+    type: application
+    platform: iOS
+    sources:
+      - BrowserHubPoC
+      - Shared
+    info:
+      path: BrowserHubPoC/Info.plist
+    entitlements:
+      path: BrowserHubPoC/BrowserHubPoC.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: BrowserHubShare
+        embed: true
+      - target: BrowserHubWidget
+        embed: true
+  BrowserHubShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - BrowserHubShare
+      - Shared
+    info:
+      path: BrowserHubShare/Info.plist
+    entitlements:
+      path: BrowserHubShare/BrowserHubShare.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.share
+        TARGETED_DEVICE_FAMILY: "1"
+  BrowserHubWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - BrowserHubWidget
+      - Shared
+    info:
+      path: BrowserHubWidget/Info.plist
+    entitlements:
+      path: BrowserHubWidget/BrowserHubWidget.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.widget
+        TARGETED_DEVICE_FAMILY: "1"
+  BrowserHubPoCTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BrowserHubPoCTests
+    dependencies:
+      - target: BrowserHubPoC
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.tests

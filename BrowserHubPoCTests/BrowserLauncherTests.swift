@@ -1,0 +1,70 @@
+import XCTest
+@testable import BrowserHubPoC
+
+final class BrowserLauncherTests: XCTestCase {
+
+    func testChromeHTTPS() {
+        let input = URL(string: "https://www.google.com/search?q=hub&hl=ja")!
+        let result = BrowserLauncher.launchURL(for: .chrome, input: input)
+        XCTAssertEqual(result?.absoluteString, "googlechromes://www.google.com/search?q=hub&hl=ja")
+    }
+
+    func testChromeHTTP() {
+        let input = URL(string: "http://example.com/path")!
+        let result = BrowserLauncher.launchURL(for: .chrome, input: input)
+        XCTAssertEqual(result?.absoluteString, "googlechrome://example.com/path")
+    }
+
+    func testBraveEncodesFullURL() {
+        let input = URL(string: "https://www.google.com/search?q=hub&hl=ja")!
+        let result = BrowserLauncher.launchURL(for: .brave, input: input)
+        XCTAssertEqual(result?.scheme, "brave")
+        XCTAssertEqual(result?.host, "open-url")
+        let query = URLComponents(url: result!, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(query?.first(where: { $0.name == "url" })?.value, input.absoluteString)
+    }
+
+    func testFirefoxEncodesFullURL() {
+        let input = URL(string: "https://github.com/")!
+        let result = BrowserLauncher.launchURL(for: .firefox, input: input)
+        XCTAssertEqual(result?.scheme, "firefox")
+        XCTAssertEqual(result?.host, "open-url")
+    }
+
+    func testEdgeHTTPS() {
+        let input = URL(string: "https://www.notion.so/")!
+        let result = BrowserLauncher.launchURL(for: .edge, input: input)
+        XCTAssertEqual(result?.absoluteString, "microsoft-edge-https://www.notion.so/")
+    }
+
+    func testDefaultBrowserKeepsURL() {
+        let input = URL(string: "https://chatgpt.com/")!
+        let result = BrowserLauncher.launchURL(for: .defaultBrowser, input: input)
+        XCTAssertEqual(result, input)
+    }
+
+    func testJapaneseURLIsNormalized() {
+        let url = BrowserLauncher.normalizedURL(from: "https://ja.wikipedia.org/wiki/ブックマーク")
+        XCTAssertNotNil(url)
+        XCTAssertTrue(url!.absoluteString.contains("%"))
+        let chrome = BrowserLauncher.launchURL(for: .chrome, input: url!)
+        XCTAssertEqual(chrome?.scheme, "googlechromes")
+    }
+
+    func testNonWebSchemeIsRejected() {
+        let input = URL(string: "mailto:test@example.com")!
+        XCTAssertNil(BrowserLauncher.launchURL(for: .chrome, input: input))
+    }
+
+    func testWidgetDeepLinkRoundTrip() {
+        let bookmark = Bookmark(title: "GitHub", urlString: "https://github.com/", browser: .chrome, folder: "")
+        let link = BrowserHubShared.deepLink(for: bookmark)
+        XCTAssertEqual(link?.scheme, "browserhub")
+        XCTAssertEqual(BrowserHubShared.bookmarkID(fromDeepLink: link!), bookmark.id)
+    }
+
+    func testForeignDeepLinkIsRejected() {
+        let url = URL(string: "browserhub://other?id=123")!
+        XCTAssertNil(BrowserHubShared.bookmarkID(fromDeepLink: url))
+    }
+}

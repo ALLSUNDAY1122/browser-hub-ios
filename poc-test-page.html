@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser Hub PoC 簡易テスト</title>
+<style>
+  body { font-family: -apple-system, sans-serif; margin: 16px; line-height: 1.5; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 16px; margin-top: 24px; }
+  .note { background: #fff8e1; border: 1px solid #e0c97a; padding: 10px; border-radius: 8px; font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+  a.btn { display: inline-block; padding: 10px 14px; border: 1px solid #888; border-radius: 8px; text-decoration: none; color: #111; background: #f5f5f5; font-size: 15px; }
+  a.btn:active { background: #ddd; }
+  .url { font-size: 13px; color: #555; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Browser Hub PoC 簡易テスト（Web経由）</h1>
+<p class="note">これはWebページからの簡易テストです。ブラウザが「アプリで開きますか」と確認を出したり、開けない場合があります。
+正式な判定はPoCアプリ（ネイティブ）で行います。各ボタンを押して、どのブラウザで開いたかをメモしてください。</p>
+
+<h2>Google（https://www.google.com/）</h2>
+<div class="row">
+  <a class="btn" href="https://www.google.com/">標準ブラウザ</a>
+  <a class="btn" href="googlechromes://www.google.com/">Chrome</a>
+  <a class="btn" href="brave://open-url?url=https%3A%2F%2Fwww.google.com%2F">Brave</a>
+  <a class="btn" href="firefox://open-url?url=https%3A%2F%2Fwww.google.com%2F">Firefox</a>
+  <a class="btn" href="microsoft-edge-https://www.google.com/">Edge</a>
+</div>
+
+<h2>ChatGPT（https://chatgpt.com/）</h2>
+<div class="row">
+  <a class="btn" href="https://chatgpt.com/">標準ブラウザ</a>
+  <a class="btn" href="googlechromes://chatgpt.com/">Chrome</a>
+  <a class="btn" href="brave://open-url?url=https%3A%2F%2Fchatgpt.com%2F">Brave</a>
+  <a class="btn" href="firefox://open-url?url=https%3A%2F%2Fchatgpt.com%2F">Firefox</a>
+  <a class="btn" href="microsoft-edge-https://chatgpt.com/">Edge</a>
+</div>
+
+<h2>GitHub（https://github.com/）</h2>
+<div class="row">
+  <a class="btn" href="https://github.com/">標準ブラウザ</a>
+  <a class="btn" href="googlechromes://github.com/">Chrome</a>
+  <a class="btn" href="brave://open-url?url=https%3A%2F%2Fgithub.com%2F">Brave</a>
+  <a class="btn" href="firefox://open-url?url=https%3A%2F%2Fgithub.com%2F">Firefox</a>
+  <a class="btn" href="microsoft-edge-https://github.com/">Edge</a>
+</div>
+
+<h2>パラメータ付き（Google検索）</h2>
+<p class="url">https://www.google.com/search?q=browser+hub&amp;hl=ja</p>
+<div class="row">
+  <a class="btn" href="https://www.google.com/search?q=browser+hub&hl=ja">標準ブラウザ</a>
+  <a class="btn" href="googlechromes://www.google.com/search?q=browser+hub&hl=ja">Chrome</a>
+  <a class="btn" href="brave://open-url?url=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dbrowser%2Bhub%26hl%3Dja">Brave</a>
+  <a class="btn" href="firefox://open-url?url=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dbrowser%2Bhub%26hl%3Dja">Firefox</a>
+  <a class="btn" href="microsoft-edge-https://www.google.com/search?q=browser+hub&hl=ja">Edge</a>
+</div>
+
+<h2>http（http://example.com/）</h2>
+<div class="row">
+  <a class="btn" href="http://example.com/">標準ブラウザ</a>
+  <a class="btn" href="googlechrome://example.com/">Chrome</a>
+  <a class="btn" href="brave://open-url?url=http%3A%2F%2Fexample.com%2F">Brave</a>
+  <a class="btn" href="firefox://open-url?url=http%3A%2F%2Fexample.com%2F">Firefox</a>
+  <a class="btn" href="microsoft-edge-http://example.com/">Edge</a>
+</div>
+
+</body>
+</html>
