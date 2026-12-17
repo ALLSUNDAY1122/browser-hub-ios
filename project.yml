@@ -73,3 +73,4 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.tests
+        GENERATE_INFOPLIST_FILE: YES
