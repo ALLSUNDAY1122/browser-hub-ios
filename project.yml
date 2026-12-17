@@ -24,6 +24,23 @@ targets:
       - Shared
     info:
       path: BrowserHubPoC/Info.plist
+      properties:
+        CFBundleDisplayName: Browser Hub PoC
+        CFBundleURLTypes:
+          - CFBundleURLName: jp.allsunday1122.browserhubpoc
+            CFBundleURLSchemes:
+              - browserhub
+        LSApplicationQueriesSchemes:
+          - googlechrome
+          - googlechromes
+          - brave
+          - firefox
+          - microsoft-edge-http
+          - microsoft-edge-https
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchStoryboardName: ""
+        ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: BrowserHubPoC/BrowserHubPoC.entitlements
     settings:
@@ -43,6 +60,15 @@ targets:
       - Shared
     info:
       path: BrowserHubShare/Info.plist
+      properties:
+        CFBundleDisplayName: Browser Hubへ保存
+        NSExtension:
+          NSExtensionActivationRule:
+            NSExtensionActivationSupportsText: true
+            NSExtensionActivationSupportsWebPageWithMaxCount: 1
+            NSExtensionActivationSupportsWebURLWithMaxCount: 1
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
     entitlements:
       path: BrowserHubShare/BrowserHubShare.entitlements
     settings:
@@ -57,6 +83,10 @@ targets:
       - Shared
     info:
       path: BrowserHubWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Browser Hub
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: BrowserHubWidget/BrowserHubWidget.entitlements
     settings:
