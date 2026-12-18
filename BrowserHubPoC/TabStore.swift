@@ -67,11 +67,11 @@ final class TabStore: ObservableObject {
 
     // MARK: - 永続化（テスト可能な純粋関数）
 
-    static func encodeTabs(_ tabs: [BrowserTab]) -> Data? {
+    nonisolated static func encodeTabs(_ tabs: [BrowserTab]) -> Data? {
         try? JSONEncoder().encode(tabs)
     }
 
-    static func decodeTabs(_ data: Data?) -> [BrowserTab] {
+    nonisolated static func decodeTabs(_ data: Data?) -> [BrowserTab] {
         guard let data, let decoded = try? JSONDecoder().decode([BrowserTab].self, from: data) else {
             return []
         }
