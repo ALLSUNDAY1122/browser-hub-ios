@@ -18,9 +18,10 @@ final class ShareViewController: UIViewController {
                 initialTitle: title,
                 initialURL: urlString,
                 receivedKind: rawKind,
-                onSave: { [weak self] title, urlString, browser, folder in
+                onSave: { [weak self] title, urlString, browser, folder, profileID in
                     let saved = BrowserHubShared.addBookmark(
-                        title: title, urlString: urlString, browser: browser, folder: folder
+                        title: title, urlString: urlString, browser: browser, folder: folder,
+                        profileID: profileID
                     )
                     if saved {
                         WidgetCenter.shared.reloadAllTimelines()
@@ -102,12 +103,15 @@ struct ShareFormView: View {
     let receivedKind: String
     @State private var browser: TargetBrowser = .defaultBrowser
     @State private var folder = ""
+    @State private var profileID: UUID?
 
-    let onSave: (String, String, TargetBrowser, String) -> Void
+    private let profiles = BrowserHubShared.loadProfiles()
+
+    let onSave: (String, String, TargetBrowser, String, UUID?) -> Void
     let onCancel: () -> Void
 
     init(initialTitle: String, initialURL: String, receivedKind: String,
-         onSave: @escaping (String, String, TargetBrowser, String) -> Void,
+         onSave: @escaping (String, String, TargetBrowser, String, UUID?) -> Void,
          onCancel: @escaping () -> Void) {
         _title = State(initialValue: initialTitle)
         _urlString = State(initialValue: initialURL)
@@ -130,7 +134,12 @@ struct ShareFormView: View {
                         .autocorrectionDisabled()
                 }
                 Section("登録設定") {
-                    Picker("起動ブラウザ", selection: $browser) {
+                    Picker("開くプロファイル", selection: $profileID) {
+                        ForEach(profiles) { profile in
+                            Text(profile.name).tag(Optional(profile.id))
+                        }
+                    }
+                    Picker("外部起動時のブラウザ", selection: $browser) {
                         ForEach(TargetBrowser.allCases) { browser in
                             Text(browser.rawValue).tag(browser)
                         }
@@ -144,9 +153,12 @@ struct ShareFormView: View {
                     Button("キャンセル") { onCancel() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { onSave(title, urlString, browser, folder) }
+                    Button("保存") { onSave(title, urlString, browser, folder, profileID) }
                         .disabled(urlString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+            .onAppear {
+                if profileID == nil { profileID = profiles.first?.id }
             }
         }
     }

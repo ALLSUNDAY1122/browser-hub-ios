@@ -6,6 +6,7 @@ import Foundation
 enum BrowserHubShared {
     static let appGroupID = "group.jp.allsunday1122.browserhubpoc"
     static let bookmarksKey = "browserHubPoC.bookmarks.v1"
+    static let profilesKey = "browserHubPoC.profiles.v1"
     static let urlScheme = "browserhub"
 
     static var defaults: UserDefaults {
@@ -25,9 +26,23 @@ enum BrowserHubShared {
         defaults.set(data, forKey: bookmarksKey)
     }
 
+    static func loadProfiles() -> [BrowserProfile] {
+        guard let data = defaults.data(forKey: profilesKey),
+              let decoded = try? JSONDecoder().decode([BrowserProfile].self, from: data),
+              !decoded.isEmpty else {
+            return BrowserProfile.defaults
+        }
+        return decoded
+    }
+
+    static func saveProfiles(_ profiles: [BrowserProfile]) {
+        guard let data = try? JSONEncoder().encode(profiles) else { return }
+        defaults.set(data, forKey: profilesKey)
+    }
+
     /// 共有メニュー等から1件追加する。URLが空なら追加しない。
     @discardableResult
-    static func addBookmark(title: String, urlString: String, browser: TargetBrowser, folder: String) -> Bool {
+    static func addBookmark(title: String, urlString: String, browser: TargetBrowser, folder: String, profileID: UUID? = nil) -> Bool {
         let trimmedURL = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedURL.isEmpty, URLConversion.normalizedURL(from: trimmedURL) != nil else {
             return false
@@ -39,7 +54,8 @@ enum BrowserHubShared {
                 title: trimmedTitle.isEmpty ? trimmedURL : trimmedTitle,
                 urlString: trimmedURL,
                 browser: browser,
-                folder: folder.trimmingCharacters(in: .whitespacesAndNewlines)
+                folder: folder.trimmingCharacters(in: .whitespacesAndNewlines),
+                profileID: profileID
             ),
             at: 0
         )
@@ -88,7 +104,8 @@ enum TargetBrowser: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// ブックマーク1件（タイトル / URL / 指定ブラウザ / フォルダ）
+/// ブックマーク1件（タイトル / URL / 指定ブラウザ / フォルダ / プロファイル）
+/// profileID が nil の旧データは、開くときに選択中プロファイルで開く。
 struct Bookmark: Identifiable, Codable, Equatable {
     var id = UUID()
     var title: String
@@ -96,8 +113,31 @@ struct Bookmark: Identifiable, Codable, Equatable {
     var browser: TargetBrowser
     var folder: String
     var createdAt: Date = Date()
+    var profileID: UUID? = nil
 
     var url: URL? { URLConversion.normalizedURL(from: urlString) }
+}
+
+/// ブラウザプロファイル。プロファイルごとに WKWebsiteDataStore を分けることで、
+/// Cookie・ログイン状態が完全に分離される（複数アカウントを同時に保持できる）。
+/// id はデータストアの識別子として使うため、作成後に変更しないこと。
+struct BrowserProfile: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var colorName: String
+
+    /// WKWebsiteDataStore(forIdentifier:) に渡す識別子。
+    var dataStoreIdentifier: UUID { id }
+
+    static let colorNames = ["blue", "orange", "green", "purple", "pink", "gray"]
+
+    static var defaults: [BrowserProfile] {
+        [
+            BrowserProfile(name: "メイン", colorName: "blue"),
+            BrowserProfile(name: "サブ", colorName: "orange"),
+            BrowserProfile(name: "仕事", colorName: "green")
+        ]
+    }
 }
 
 /// URL変換の純粋関数群（UIKit非依存。テストと全ターゲットで共有）

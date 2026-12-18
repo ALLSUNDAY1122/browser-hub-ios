@@ -67,4 +67,41 @@ final class BrowserLauncherTests: XCTestCase {
         let url = URL(string: "browserhub://other?id=123")!
         XCTAssertNil(BrowserHubShared.bookmarkID(fromDeepLink: url))
     }
+
+    // MARK: - v2 プロファイル分離
+
+    func testProfileDataStoreIdentifiersAreDistinct() {
+        let profiles = BrowserProfile.defaults
+        let identifiers = Set(profiles.map(\.dataStoreIdentifier))
+        XCTAssertEqual(identifiers.count, profiles.count)
+        XCTAssertEqual(profiles.count, 3)
+    }
+
+    func testProfileRoundTrip() throws {
+        let profile = BrowserProfile(name: "アカウント2", colorName: "purple")
+        let data = try JSONEncoder().encode([profile])
+        let decoded = try JSONDecoder().decode([BrowserProfile].self, from: data)
+        XCTAssertEqual(decoded, [profile])
+        XCTAssertEqual(decoded.first?.dataStoreIdentifier, profile.id)
+    }
+
+    func testTabPersistenceRoundTrip() {
+        let profileID = UUID()
+        let tabs = [
+            BrowserTab(profileID: profileID, urlString: "https://chatgpt.com/", title: "ChatGPT"),
+            BrowserTab(profileID: profileID, urlString: "https://x.com/", title: "X")
+        ]
+        let decoded = TabStore.decodeTabs(TabStore.encodeTabs(tabs))
+        XCTAssertEqual(decoded, tabs)
+    }
+
+    func testLegacyBookmarkWithoutProfileIDDecodes() throws {
+        // v1で保存されたJSON（profileIDキーなし）も読めること
+        let json = """
+        [{"id":"\(UUID().uuidString)","title":"GitHub","urlString":"https://github.com/","browser":"Chrome","folder":"","createdAt":0}]
+        """
+        let decoded = try JSONDecoder().decode([Bookmark].self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertNil(decoded.first?.profileID)
+    }
 }

@@ -51,7 +51,7 @@ struct BrowserHubWidgetView: View {
                                     Text(bookmark.title)
                                         .font(.subheadline)
                                         .lineLimit(1)
-                                    Text(bookmark.browser.rawValue)
+                                    Text(profileName(for: bookmark))
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -65,6 +65,13 @@ struct BrowserHubWidgetView: View {
         }
         .padding(4)
     }
+
+    /// v2: 開く先は外部ブラウザではなくプロファイルのタブ。
+    private func profileName(for bookmark: Bookmark) -> String {
+        let profiles = BrowserHubShared.loadProfiles()
+        return profiles.first(where: { $0.id == bookmark.profileID })?.name
+            ?? profiles.first?.name ?? "メイン"
+    }
 }
 
 struct BrowserHubWidget: Widget {
@@ -76,7 +83,7 @@ struct BrowserHubWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Browser Hub")
-        .description("ブックマークをタップして指定ブラウザで開きます")
+        .description("ブックマークをタップしてプロファイルのタブで開きます")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

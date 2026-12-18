@@ -1,140 +1,341 @@
 import SwiftUI
-import SafariServices
 
+/// v2 ホーム画面。
+/// プロファイルごとにCookie・ログイン状態を分離した内蔵ブラウザが主役。
+/// 外部ブラウザ起動（v1のPoC-A）はブックマークとブラウザ画面のメニューに残す。
 struct ContentView: View {
     @ObservedObject var store: BookmarkStore
+    @ObservedObject var profileStore: ProfileStore
+    @ObservedObject var tabStore: TabStore
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var urlText = "https://www.google.com/"
-    @State private var logs: [LaunchLogEntry] = []
-    @State private var safariURL: URL?
-    @State private var showSafari = false
+    @State private var newTabURLText = ""
+    @State private var showBrowser = false
     @State private var showAddBookmark = false
-    @State private var lastResult = "未実行"
+    @State private var showAddProfile = false
+    @State private var renamingProfile: BrowserProfile?
+    @State private var renameText = ""
 
     private let presetURLs: [(String, String)] = [
         ("Google", "https://www.google.com/"),
         ("ChatGPT", "https://chatgpt.com/"),
         ("YouTube", "https://www.youtube.com/"),
+        ("X", "https://x.com/"),
         ("GitHub", "https://github.com/"),
-        ("Notion", "https://www.notion.so/"),
-        ("日本語URL", "https://ja.wikipedia.org/wiki/ブックマーク"),
-        ("パラメータ付き", "https://www.google.com/search?q=browser+hub&hl=ja"),
-        ("http", "http://example.com/")
+        ("Notion", "https://www.notion.so/")
     ]
+
+    private var selectedProfile: BrowserProfile {
+        profileStore.profile(for: tabStore.selectedProfileID) ?? profileStore.profiles.first
+            ?? BrowserProfile(name: "メイン", colorName: "blue")
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                launchSection
-                presetSection
+                profileSection
+                newTabSection
+                tabSection
                 bookmarkSection
                 logSection
             }
-            .navigationTitle("Browser Hub PoC")
+            .navigationTitle("Browser Hub")
+            .toolbar { EditButton() }
             .sheet(isPresented: $showAddBookmark) {
-                AddBookmarkView(store: store, initialURL: urlText)
+                AddBookmarkView(store: store, profileStore: profileStore, initialProfileID: selectedProfile.id)
             }
-            .sheet(isPresented: $showSafari) {
-                if let safariURL {
-                    SafariView(url: safariURL)
-                        .ignoresSafeArea()
+            .sheet(isPresented: $showAddProfile) {
+                AddProfileView(profileStore: profileStore)
+            }
+            .alert("プロファイル名を変更", isPresented: Binding(
+                get: { renamingProfile != nil },
+                set: { if !$0 { renamingProfile = nil } }
+            )) {
+                TextField("名前", text: $renameText)
+                Button("保存") {
+                    if let renamingProfile {
+                        profileStore.rename(renamingProfile, to: renameText)
+                    }
+                    renamingProfile = nil
+                }
+                Button("キャンセル", role: .cancel) { renamingProfile = nil }
+            }
+            .fullScreenCover(isPresented: $showBrowser) {
+                if let tab = tabStore.tab(for: tabStore.activeTabID),
+                   let profile = profileStore.profile(for: tab.profileID) {
+                    BrowserScreen(
+                        tabStore: tabStore,
+                        bookmarkStore: store,
+                        profileStore: profileStore,
+                        tab: tab,
+                        profile: profile
+                    ) {
+                        showBrowser = false
+                    }
+                    // タブ切替で画面状態（アドレスバー等）を作り直す
+                    .id(tab.id)
                 }
             }
-            .toolbar {
-                EditButton()
+            .onChange(of: tabStore.activeTabID) { _, newValue in
+                showBrowser = newValue != nil
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
-                    // 共有メニュー（PoC-C）で追加された分を取り込む
                     store.reload()
                 }
             }
+            .onAppear {
+                if profileStore.profile(for: tabStore.selectedProfileID) == nil {
+                    tabStore.selectedProfileID = profileStore.profiles.first?.id
+                }
+            }
         }
     }
 
-    // MARK: - PoC-A: ブラウザ指定起動
+    // MARK: - プロファイル
 
-    private var launchSection: some View {
-        Section("PoC-A ブラウザ指定起動") {
-            TextField("URL", text: $urlText)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            ForEach(TargetBrowser.allCases) { browser in
-                Button {
-                    launch(in: browser)
-                } label: {
-                    HStack {
-                        Text("\(browser.rawValue)で開く")
-                        Spacer()
-                        Text(BrowserLauncher.isInstalled(browser) ? "検出○" : "検出×")
-                            .foregroundStyle(.secondary)
-                            .font(.footnote)
+    private var profileSection: some View {
+        Section("プロファイル（ログイン状態はプロファイルごとに分離）") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(profileStore.profiles) { profile in
+                        profileChip(profile)
+                    }
+                    Button {
+                        showAddProfile = true
+                    } label: {
+                        Label("追加", systemImage: "plus")
+                            .font(.subheadline)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                 }
             }
-
-            Button("Safari画面で開く（アプリ内）") {
-                safariURL = normalizedURL()
-                showSafari = safariURL != nil
-            }
-
-            Text("直近の結果: \(lastResult)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            Text("注意: 「標準ブラウザ」は端末の既定ブラウザで開きます。Safari専用スキームはないため、既定がSafari以外の端末ではSafari指定になりません。")
+            Text("プロファイルを切り替えると、Cookieとログイン状態も切り替わります。別アカウントでログインしても、元のプロファイルのログインは残ります。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
     }
 
-    private var presetSection: some View {
-        Section("検証用URL") {
-            ForEach(presetURLs, id: \.1) { preset in
-                Button(preset.0) {
-                    urlText = preset.1
+    private func profileChip(_ profile: BrowserProfile) -> some View {
+        let isSelected = profile.id == selectedProfile.id
+        return Button {
+            tabStore.selectedProfileID = profile.id
+            tabStore.log("プロファイル切替: \(profile.name)")
+        } label: {
+            HStack(spacing: 5) {
+                Circle().fill(profile.color).frame(width: 10, height: 10)
+                Text(profile.name)
+                    .font(.subheadline.weight(isSelected ? .bold : .regular))
+                Text("\(tabStore.tabs(for: profile.id).count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                isSelected ? profile.color.opacity(0.25) : Color.secondary.opacity(0.10),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().stroke(isSelected ? profile.color : Color.clear, lineWidth: 1.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                renameText = profile.name
+                renamingProfile = profile
+            } label: {
+                Label("名前を変更", systemImage: "pencil")
+            }
+            Button {
+                // 生きているWebViewがCookieを書き戻さないよう、先にタブを閉じる
+                tabStore.closeAllTabs(of: profile.id)
+                profileStore.clearData(of: profile)
+                tabStore.log("ログイン状態を消去: \(profile.name)")
+            } label: {
+                Label("ログイン状態を消す", systemImage: "eraser")
+            }
+            Button(role: .destructive) {
+                tabStore.closeAllTabs(of: profile.id)
+                profileStore.delete(profile)
+                if tabStore.selectedProfileID == profile.id {
+                    tabStore.selectedProfileID = profileStore.profiles.first?.id
+                }
+            } label: {
+                Label("プロファイルを削除", systemImage: "trash")
+            }
+            .disabled(profileStore.profiles.count <= 1)
+        }
+    }
+
+    // MARK: - 新規タブ
+
+    private var newTabSection: some View {
+        Section("\(selectedProfile.name)で開く") {
+            HStack {
+                TextField("URLまたは検索語", text: $newTabURLText)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit { openNewTab(from: newTabURLText) }
+                Button("開く") { openNewTab(from: newTabURLText) }
+                    .disabled(newTabURLText.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(presetURLs, id: \.1) { preset in
+                        Button(preset.0) {
+                            tabStore.openOrActivate(
+                                profileID: selectedProfile.id,
+                                urlString: preset.1,
+                                title: preset.0
+                            )
+                        }
+                        .font(.subheadline)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.10), in: Capsule())
+                    }
                 }
             }
         }
     }
 
-    // MARK: - PoC-B: ブックマーク保存
+    private func openNewTab(from text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let looksLikeURL = trimmed.contains(".") && !trimmed.contains(" ")
+        let urlString: String
+        if looksLikeURL {
+            urlString = trimmed
+        } else {
+            var components = URLComponents()
+            components.scheme = "https"
+            components.host = "www.google.com"
+            components.path = "/search"
+            components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+            urlString = components.url?.absoluteString ?? trimmed
+        }
+        tabStore.openOrActivate(profileID: selectedProfile.id, urlString: urlString)
+        newTabURLText = ""
+    }
+
+    // MARK: - タブ
+
+    private var tabSection: some View {
+        Section("\(selectedProfile.name)のタブ") {
+            let tabs = tabStore.tabs(for: selectedProfile.id)
+            if tabs.isEmpty {
+                Text("タブがありません")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(tabs) { tab in
+                HStack {
+                    Button {
+                        tabStore.activate(tab)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tab.displayTitle)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(tab.urlString)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        tabStore.close(tab)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - ブックマーク
 
     private var bookmarkSection: some View {
-        Section("PoC-B ブックマーク") {
+        Section("ブックマーク") {
             Button("ブックマークを追加") {
                 showAddBookmark = true
             }
-
             if store.bookmarks.isEmpty {
                 Text("まだ登録がありません")
                     .foregroundStyle(.secondary)
             }
-
             ForEach(store.bookmarks) { bookmark in
-                Button {
-                    if let url = bookmark.url {
-                        launch(url, in: bookmark.browser)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(bookmark.title)
-                            .foregroundStyle(.primary)
-                        Text("\(bookmark.browser.rawValue) / \(bookmark.folder.isEmpty ? "フォルダなし" : bookmark.folder)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Text(bookmark.urlString)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
+                bookmarkRow(bookmark)
             }
             .onDelete(perform: store.delete)
             .onMove(perform: store.move)
+        }
+    }
+
+    private func bookmarkRow(_ bookmark: Bookmark) -> some View {
+        let profile = profileStore.profile(for: bookmark.profileID) ?? selectedProfile
+        return Button {
+            tabStore.openOrActivate(
+                profileID: profile.id,
+                urlString: bookmark.urlString,
+                title: bookmark.title
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bookmark.title)
+                    .foregroundStyle(.primary)
+                HStack(spacing: 4) {
+                    Circle().fill(profile.color).frame(width: 8, height: 8)
+                    Text(profile.name)
+                    if !bookmark.folder.isEmpty {
+                        Text("/ \(bookmark.folder)")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                Text(bookmark.urlString)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .contextMenu {
+            Menu("外部ブラウザで開く") {
+                ForEach(TargetBrowser.allCases) { browser in
+                    Button(browser.rawValue) {
+                        openExternally(bookmark, in: browser)
+                    }
+                }
+            }
+            Menu("プロファイルを変更") {
+                ForEach(profileStore.profiles) { profile in
+                    Button(profile.name) {
+                        store.setProfile(profile.id, for: bookmark)
+                    }
+                }
+            }
+            Button(role: .destructive) {
+                store.delete(bookmark)
+            } label: {
+                Label("削除", systemImage: "trash")
+            }
+        }
+    }
+
+    private func openExternally(_ bookmark: Bookmark, in browser: TargetBrowser) {
+        guard let url = bookmark.url else { return }
+        BrowserLauncher.open(url, in: browser) { success in
+            DispatchQueue.main.async {
+                tabStore.log("外部起動 \(browser.rawValue): \(success ? "成功" : "失敗") \(url.absoluteString)")
+            }
         }
     }
 
@@ -142,56 +343,21 @@ struct ContentView: View {
 
     private var logSection: some View {
         Section("検証ログ") {
-            if logs.isEmpty {
+            if tabStore.logs.isEmpty {
                 Text("まだログがありません")
                     .foregroundStyle(.secondary)
             }
-            ForEach(logs) { entry in
+            ForEach(tabStore.logs) { entry in
                 Text(entry.summaryLine)
                     .font(.system(.caption, design: .monospaced))
             }
-            if !logs.isEmpty {
-                ShareLink(item: logs.map(\.summaryLine).joined(separator: "\n")) {
+            if !tabStore.logs.isEmpty {
+                ShareLink(item: tabStore.logs.map(\.summaryLine).joined(separator: "\n")) {
                     Text("ログを共有")
                 }
                 Button("ログを消去", role: .destructive) {
-                    logs.removeAll()
+                    tabStore.clearLogs()
                 }
-            }
-        }
-    }
-
-    // MARK: - 起動処理
-
-    private func normalizedURL() -> URL? {
-        BrowserLauncher.normalizedURL(from: urlText)
-    }
-
-    private func launch(in browser: TargetBrowser) {
-        guard let url = normalizedURL() else {
-            lastResult = "URLが不正です"
-            return
-        }
-        launch(url, in: browser)
-    }
-
-    private func launch(_ url: URL, in browser: TargetBrowser) {
-        let canOpen = BrowserLauncher.isInstalled(browser)
-        let launchURL = BrowserLauncher.launchURL(for: browser, input: url)
-        BrowserLauncher.open(url, in: browser) { success in
-            DispatchQueue.main.async {
-                lastResult = "\(browser.rawValue): canOpen=\(canOpen), open=\(success)"
-                logs.insert(
-                    LaunchLogEntry(
-                        date: Date(),
-                        browser: browser.rawValue,
-                        inputURL: url.absoluteString,
-                        launchURL: launchURL?.absoluteString ?? "(変換不可)",
-                        canOpen: canOpen,
-                        openSucceeded: success
-                    ),
-                    at: 0
-                )
             }
         }
     }
@@ -202,11 +368,13 @@ struct ContentView: View {
 struct AddBookmarkView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: BookmarkStore
-    let initialURL: String
+    @ObservedObject var profileStore: ProfileStore
+    let initialProfileID: UUID
 
     @State private var title = ""
     @State private var urlString = ""
-    @State private var browser: TargetBrowser = .defaultBrowser
+    @State private var profileID: UUID?
+    @State private var browser: TargetBrowser = .chrome
     @State private var folder = ""
 
     var body: some View {
@@ -217,7 +385,12 @@ struct AddBookmarkView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Picker("起動ブラウザ", selection: $browser) {
+                Picker("プロファイル", selection: $profileID) {
+                    ForEach(profileStore.profiles) { profile in
+                        Text(profile.name).tag(Optional(profile.id))
+                    }
+                }
+                Picker("外部起動時のブラウザ", selection: $browser) {
                     ForEach(TargetBrowser.allCases) { browser in
                         Text(browser.rawValue).tag(browser)
                     }
@@ -231,26 +404,54 @@ struct AddBookmarkView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        store.add(title: title, urlString: urlString, browser: browser, folder: folder)
+                        store.add(
+                            title: title,
+                            urlString: urlString,
+                            browser: browser,
+                            folder: folder,
+                            profileID: profileID ?? initialProfileID
+                        )
                         dismiss()
                     }
                 }
             }
-            .onAppear {
-                urlString = initialURL
-            }
+            .onAppear { profileID = initialProfileID }
         }
     }
 }
 
-// MARK: - Safari画面（アプリ内）
+// MARK: - プロファイル追加
 
-struct SafariView: UIViewControllerRepresentable {
-    let url: URL
+struct AddProfileView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var profileStore: ProfileStore
 
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+    @State private var name = ""
+    @State private var colorName = "purple"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("プロファイル名（例: アカウント2）", text: $name)
+                Picker("色", selection: $colorName) {
+                    ForEach(BrowserProfile.colorNames, id: \.self) { colorName in
+                        Text(colorName).tag(colorName)
+                    }
+                }
+            }
+            .navigationTitle("プロファイル追加")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("追加") {
+                        profileStore.add(name: name, colorName: colorName)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
     }
-
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
 }

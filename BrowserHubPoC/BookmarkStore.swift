@@ -27,7 +27,7 @@ final class BookmarkStore: ObservableObject {
         isLoading = false
     }
 
-    func add(title: String, urlString: String, browser: TargetBrowser, folder: String) {
+    func add(title: String, urlString: String, browser: TargetBrowser, folder: String, profileID: UUID? = nil) {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedURL.isEmpty else { return }
@@ -35,9 +35,19 @@ final class BookmarkStore: ObservableObject {
             title: trimmedTitle.isEmpty ? trimmedURL : trimmedTitle,
             urlString: trimmedURL,
             browser: browser,
-            folder: folder.trimmingCharacters(in: .whitespacesAndNewlines)
+            folder: folder.trimmingCharacters(in: .whitespacesAndNewlines),
+            profileID: profileID
         )
         bookmarks.insert(bookmark, at: 0)
+    }
+
+    func setProfile(_ profileID: UUID, for bookmark: Bookmark) {
+        guard let index = bookmarks.firstIndex(where: { $0.id == bookmark.id }) else { return }
+        bookmarks[index].profileID = profileID
+    }
+
+    func delete(_ bookmark: Bookmark) {
+        bookmarks.removeAll(where: { $0.id == bookmark.id })
     }
 
     func delete(at offsets: IndexSet) {
