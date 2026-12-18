@@ -47,19 +47,15 @@ workflows:
     name: Browser Hub PoC TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 40
-    # Manual trigger only until the App Store Connect app record exists.
+    # Manual trigger only. App Store Connect app: Browser Hub PoC (6848879240).
     integrations:
       app_store_connect: Codemagic Shiwake Swipe
     environment:
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: jp.allsunday1122.browserhubpoc
       xcode: latest
       vars:
         XCODE_SCHEME: BrowserHubPoC
         BUNDLE_ID: "jp.allsunday1122.browserhubpoc"
-        # TODO: fill in after creating the app in App Store Connect
-        APP_STORE_APPLE_ID: "TODO_ASC_APP_ID"
+        APP_STORE_APPLE_ID: "6848879240"
     scripts:
       - name: Install XcodeGen
         script: brew install xcodegen
@@ -67,10 +63,16 @@ workflows:
         script: xcodegen generate
       - name: Bump build number
         script: |
-          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID")
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
           agvtool new-version -all $((LATEST_BUILD_NUMBER + 1))
-      - name: Apply App Store signing profile
-        script: xcode-project use-profiles --project BrowserHubPoC.xcodeproj
+      - name: Set up code signing (app + share + widget)
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files jp.allsunday1122.browserhubpoc --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files jp.allsunday1122.browserhubpoc.share --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files jp.allsunday1122.browserhubpoc.widget --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles --project BrowserHubPoC.xcodeproj
       - name: Build signed IPA
         script: |
           xcode-project build-ipa \
