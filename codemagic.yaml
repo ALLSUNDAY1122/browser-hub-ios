@@ -51,6 +51,13 @@ workflows:
     integrations:
       app_store_connect: Codemagic Shiwake Swipe
     environment:
+      ios_signing:
+        provisioning_profiles:
+          - browserhubpoc_appstore
+          - browserhubpoc_share_appstore
+          - browserhubpoc_widget_appstore
+        certificates:
+          - Shiwake Swipe Distribution
       xcode: latest
       vars:
         XCODE_SCHEME: BrowserHubPoC
@@ -65,14 +72,8 @@ workflows:
         script: |
           LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
           agvtool new-version -all $((LATEST_BUILD_NUMBER + 1))
-      - name: Set up code signing (app + share + widget)
-        script: |
-          keychain initialize
-          app-store-connect fetch-signing-files jp.allsunday1122.browserhubpoc --type IOS_APP_STORE --create
-          app-store-connect fetch-signing-files jp.allsunday1122.browserhubpoc.share --type IOS_APP_STORE --create
-          app-store-connect fetch-signing-files jp.allsunday1122.browserhubpoc.widget --type IOS_APP_STORE --create
-          keychain add-certificates
-          xcode-project use-profiles --project BrowserHubPoC.xcodeproj
+      - name: Apply App Store signing profiles
+        script: xcode-project use-profiles --project BrowserHubPoC.xcodeproj
       - name: Build signed IPA
         script: |
           xcode-project build-ipa \
