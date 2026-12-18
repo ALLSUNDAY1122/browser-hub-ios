@@ -30,6 +30,11 @@ targets:
           - CFBundleURLName: jp.allsunday1122.browserhubpoc
             CFBundleURLSchemes:
               - browserhub
+          # デフォルトブラウザ権限の要件：HTTP/HTTPSスキームの指定
+          - CFBundleURLName: jp.allsunday1122.browserhubpoc.web
+            CFBundleURLSchemes:
+              - http
+              - https
         LSApplicationQueriesSchemes:
           - googlechrome
           - googlechromes

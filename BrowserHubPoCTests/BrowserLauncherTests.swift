@@ -74,7 +74,8 @@ final class BrowserLauncherTests: XCTestCase {
         let profiles = BrowserProfile.defaults
         let identifiers = Set(profiles.map(\.dataStoreIdentifier))
         XCTAssertEqual(identifiers.count, profiles.count)
-        XCTAssertEqual(profiles.count, 3)
+        XCTAssertEqual(profiles.count, 2)
+        XCTAssertEqual(profiles.map(\.name), ["個人", "仕事"])
     }
 
     func testProfileRoundTrip() throws {

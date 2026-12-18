@@ -27,7 +27,7 @@ struct ContentView: View {
 
     private var selectedProfile: BrowserProfile {
         profileStore.profile(for: tabStore.selectedProfileID) ?? profileStore.profiles.first
-            ?? BrowserProfile(name: "メイン", colorName: "blue")
+            ?? BrowserProfile(name: "個人", colorName: "blue")
     }
 
     var body: some View {

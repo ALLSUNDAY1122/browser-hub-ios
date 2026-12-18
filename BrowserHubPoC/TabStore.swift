@@ -152,12 +152,8 @@ final class TabStore: ObservableObject {
         configuration.allowsInlineMediaPlayback = true
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
-        // 実機のiOS版に合わせたSafari相当のUAにする（固定の旧版UAは
-        // ログイン時の安全チェックで弾かれる要因になるため）
-        let systemVersion = UIDevice.current.systemVersion
-        let osToken = systemVersion.replacingOccurrences(of: ".", with: "_")
-        let majorVersion = systemVersion.split(separator: ".").first.map(String.init) ?? "17"
-        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS \(osToken) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(majorVersion).0 Mobile/15E148 Safari/604.1"
+        // UAはWebKit標準のまま変更しない（2026-12-19決定：標準UA原則。
+        // Safari相当トークンの付加は認証制限の回避と読まれるため採用しない）
 
         let coordinator = WebViewCoordinator(tabID: tab.id, profileID: tab.profileID, store: self)
         webView.navigationDelegate = coordinator

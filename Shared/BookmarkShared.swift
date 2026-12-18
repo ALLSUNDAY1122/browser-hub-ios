@@ -133,8 +133,7 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
 
     static var defaults: [BrowserProfile] {
         [
-            BrowserProfile(name: "メイン", colorName: "blue"),
-            BrowserProfile(name: "サブ", colorName: "orange"),
+            BrowserProfile(name: "個人", colorName: "blue"),
             BrowserProfile(name: "仕事", colorName: "green")
         ]
     }
