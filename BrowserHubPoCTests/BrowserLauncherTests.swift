@@ -176,19 +176,197 @@ final class BrowserLauncherTests: XCTestCase {
             title: "相談中",
             updatedAt: now
         )
+        // 送信を有効にしたプロファイルだけが出る。許可ホストなしではホスト名のみ。
         let payload = AgentSyncPayload.make(
             profiles: [personal, work],
             tabs: [active],
             selectedProfileID: work.id,
             activeTabID: active.id,
+            syncEnabledProfileIDs: [work.id],
+            allowlistedHosts: [],
+            seq: 7,
+            appBuild: "6",
+            tokenExpiresAt: "2027-03-19",
+            lastAppActiveAt: now,
             now: now
         )
-        XCTAssertEqual(payload.profiles.count, 2)
-        XCTAssertEqual(payload.profiles[0].tabs.count, 0)
-        XCTAssertEqual(payload.profiles[1].tabs.count, 1)
-        XCTAssertTrue(payload.profiles[1].isSelected)
-        XCTAssertTrue(payload.profiles[1].tabs[0].isActive)
-        XCTAssertEqual(payload.profiles[1].tabs[0].host, "chatgpt.com")
-        XCTAssertEqual(payload.profiles[1].tabs[0].path, "/c/abc")
+        XCTAssertEqual(payload.schemaVersion, 2)
+        XCTAssertEqual(payload.seq, 7)
+        XCTAssertEqual(payload.appBuild, "6")
+        XCTAssertEqual(payload.profiles.count, 1)
+        XCTAssertEqual(payload.profiles[0].name, "仕事")
+        XCTAssertEqual(payload.profiles[0].tabs.count, 1)
+        XCTAssertTrue(payload.profiles[0].isSelected)
+        XCTAssertTrue(payload.profiles[0].tabs[0].isActive)
+        XCTAssertEqual(payload.profiles[0].tabs[0].host, "chatgpt.com")
+        XCTAssertEqual(payload.profiles[0].tabs[0].title, "")
+        XCTAssertEqual(payload.profiles[0].tabs[0].path, "")
+
+        // 許可ホストに登録するとタイトルとパスも出る
+        let allowed = AgentSyncPayload.make(
+            profiles: [personal, work],
+            tabs: [active],
+            selectedProfileID: work.id,
+            activeTabID: active.id,
+            syncEnabledProfileIDs: [personal.id, work.id],
+            allowlistedHosts: ["chatgpt.com"],
+            seq: 8,
+            appBuild: "6",
+            tokenExpiresAt: "",
+            lastAppActiveAt: now,
+            now: now
+        )
+        XCTAssertEqual(allowed.profiles.count, 2)
+        XCTAssertEqual(allowed.profiles[1].tabs[0].title, "相談中")
+        XCTAssertEqual(allowed.profiles[1].tabs[0].path, "/c/abc")
+    }
+
+    func testAllowlistParsingAndMatching() {
+        let allowlist = AgentSyncPayload.parseAllowlist("chatgpt.com, Claude.ai\nnotion.so")
+        XCTAssertEqual(allowlist, ["chatgpt.com", "claude.ai", "notion.so"])
+        XCTAssertTrue(AgentSyncPayload.isAllowlisted(host: "chatgpt.com", allowlist: allowlist))
+        XCTAssertTrue(AgentSyncPayload.isAllowlisted(host: "www.notion.so", allowlist: allowlist))
+        XCTAssertFalse(AgentSyncPayload.isAllowlisted(host: "example.com", allowlist: allowlist))
+        XCTAssertFalse(AgentSyncPayload.isAllowlisted(host: "fakechatgpt.com", allowlist: allowlist))
+    }
+
+    func testSecretScanBlocksSecretLikeText() {
+        XCTAssertTrue(SecretScan.containsSecret("連絡先は test@example.com です"))
+        XCTAssertTrue(SecretScan.containsSecret("token: ghp_1234567890abcdefghij"))
+        XCTAssertTrue(SecretScan.containsSecret("https://example.com/?token=abc123"))
+        XCTAssertTrue(SecretScan.containsSecret("カード 4111 1111 1111 1111"))
+        XCTAssertFalse(SecretScan.containsSecret("相談の続きを確認して"))
+        XCTAssertFalse(SecretScan.containsSecret("ChatGPT"))
+        XCTAssertEqual(SecretScan.redacted("test@example.com"), "")
+        XCTAssertEqual(SecretScan.redacted("普通のメモ"), "普通のメモ")
+    }
+
+    func testPrivateRepoParsing() throws {
+        let privateData = try JSONSerialization.data(withJSONObject: ["private": true])
+        XCTAssertEqual(AgentSyncStore.isPrivateRepo(from: privateData), true)
+        let publicData = try JSONSerialization.data(withJSONObject: ["private": false])
+        XCTAssertEqual(AgentSyncStore.isPrivateRepo(from: publicData), false)
+        XCTAssertNil(AgentSyncStore.isPrivateRepo(from: Data("not json".utf8)))
+    }
+
+    // MARK: - 共有ボードと競合しない同期
+
+    func testBoardTextIsSanitizedAndTruncated() {
+        XCTAssertEqual(BoardEntry.sanitizedText("  メモ  "), "メモ")
+        let long = String(repeating: "あ", count: 600)
+        XCTAssertEqual(BoardEntry.sanitizedText(long).count, 500)
+    }
+
+    func testBoardMergeDedupesByIDAndSortsNewestFirst() {
+        let older = BoardEntry(
+            text: "古い",
+            authorName: "個人",
+            createdAt: Date(timeIntervalSince1970: 100)
+        )
+        let newer = BoardEntry(
+            text: "新しい",
+            authorName: "仕事",
+            createdAt: Date(timeIntervalSince1970: 200)
+        )
+        let merged = BoardEntry.merged(existing: [older], incoming: [newer, older])
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged[0].id, newer.id)
+        XCTAssertEqual(merged[1].id, older.id)
+    }
+
+    func testBoardPersistenceRoundTrip() {
+        let entry = BoardEntry(
+            kind: .instruction,
+            text: "このタブを確認して",
+            authorName: "rakumail",
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            source: "rakumail"
+        )
+        let decoded = BoardStore.decode(BoardStore.encode([entry]))
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertEqual(decoded[0].id, entry.id)
+        XCTAssertEqual(decoded[0].kind, .instruction)
+        XCTAssertEqual(decoded[0].source, "rakumail")
+    }
+
+    func testBoardPathDerivation() {
+        XCTAssertEqual(
+            AgentSyncStore.boardPath(fromActivityPath: "browser-hub/activity.json"),
+            "browser-hub/board.json"
+        )
+        XCTAssertEqual(AgentSyncStore.boardPath(fromActivityPath: "activity.json"), "board.json")
+    }
+
+    func testSyncRetryOnlyForShaConflicts() {
+        XCTAssertTrue(AgentSyncStore.shouldRetry(statusCode: 409, attempt: 0))
+        XCTAssertTrue(AgentSyncStore.shouldRetry(statusCode: 422, attempt: 1))
+        XCTAssertFalse(AgentSyncStore.shouldRetry(statusCode: 409, attempt: 2))
+        XCTAssertFalse(AgentSyncStore.shouldRetry(statusCode: 403, attempt: 0))
+        XCTAssertFalse(AgentSyncStore.shouldRetry(statusCode: 500, attempt: 0))
+    }
+
+    func testBoardSyncPayloadResolvesProfileNames() {
+        let work = BrowserProfile(name: "仕事", colorName: "green")
+        let entry = BoardEntry(
+            kind: .status,
+            text: "作業中\n詳細は本文",
+            authorName: "個人",
+            targetProfileID: work.id,
+            createdAt: Date(timeIntervalSince1970: 1_000)
+        )
+        let payload = BoardSyncPayload.make(entries: [entry], profiles: [work])
+        XCTAssertEqual(payload.entries.count, 1)
+        XCTAssertEqual(payload.entries[0].targetProfileName, "仕事")
+        XCTAssertEqual(payload.entries[0].kind, "状況")
+        // 既定はメタデータのみ：件名は出るが本文は出ない
+        XCTAssertEqual(payload.entries[0].subject, "作業中")
+        XCTAssertEqual(payload.entries[0].text, "")
+        XCTAssertFalse(payload.entries[0].bodyShared)
+        XCTAssertEqual(payload.entries[0].writerKind, "app")
+    }
+
+    func testBoardSyncPayloadSharesBodyOnlyWhenMarked() {
+        let shared = BoardEntry(
+            kind: .note,
+            text: "共有してよいメモ",
+            authorName: "個人",
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            isExternallyShared: true
+        )
+        let secret = BoardEntry(
+            kind: .note,
+            text: "連絡先 test@example.com",
+            authorName: "個人",
+            createdAt: Date(timeIntervalSince1970: 2_000),
+            isExternallyShared: true
+        )
+        let payload = BoardSyncPayload.make(entries: [shared, secret], profiles: [])
+        XCTAssertEqual(payload.entries.count, 2)
+        XCTAssertEqual(payload.entries[0].text, "共有してよいメモ")
+        XCTAssertTrue(payload.entries[0].bodyShared)
+        // 秘密情報らしい本文と件名は落とされる
+        XCTAssertEqual(payload.entries[1].text, "")
+        XCTAssertEqual(payload.entries[1].subject, "")
+        XCTAssertFalse(payload.entries[1].bodyShared)
+        XCTAssertGreaterThanOrEqual(payload.blockedCount, 1)
+    }
+
+    func testBoardSubjectExtraction() {
+        XCTAssertEqual(BoardSyncPayload.subjectText(from: "1行目\n2行目"), "1行目")
+        XCTAssertEqual(BoardSyncPayload.subjectText(from: "  空白あり  "), "空白あり")
+        let long = String(repeating: "あ", count: 80)
+        XCTAssertEqual(BoardSyncPayload.subjectText(from: long).count, 60)
+    }
+
+    func testBoardEntryLegacyJSONDecodesWithoutExternalShareFlag() throws {
+        // isExternallyShared が無い旧JSONも読め、既定は false になる
+        let json = """
+        [{"id":"\(UUID().uuidString)","kind":"メモ","text":"旧メモ","authorName":"個人","createdAt":"1970-01-01T00:16:40Z","isDone":false,"source":"app"}]
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode([BoardEntry].self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertFalse(decoded[0].isExternallyShared)
     }
 }

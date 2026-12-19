@@ -8,6 +8,7 @@ struct ContentView: View {
     @ObservedObject var profileStore: ProfileStore
     @ObservedObject var tabStore: TabStore
     @ObservedObject var agentSyncStore: AgentSyncStore
+    @ObservedObject var boardStore: BoardStore
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var newTabURLText = ""
@@ -17,6 +18,7 @@ struct ContentView: View {
     @State private var showActivity = false
     @State private var showAgentSync = false
     @State private var renamingProfile: BrowserProfile?
+    @State private var detailProfile: BrowserProfile?
     @State private var pendingClearProfile: BrowserProfile?
     @State private var pendingDeleteProfile: BrowserProfile?
 
@@ -38,10 +40,12 @@ struct ContentView: View {
         NavigationStack {
             List {
                 profileSection
+                boardSection
                 newTabSection
                 tabSection
                 bookmarkSection
                 agentSyncSection
+                displaySection
                 logSection
             }
             .navigationTitle("Browser Hub")
@@ -62,17 +66,34 @@ struct ContentView: View {
                 AddProfileView(profileStore: profileStore)
             }
             .sheet(isPresented: $showActivity) {
-                ActivityView(tabStore: tabStore, profileStore: profileStore)
+                ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
             }
             .sheet(isPresented: $showAgentSync) {
                 AgentSyncSettingsView(
                     syncStore: agentSyncStore,
                     profileStore: profileStore,
-                    tabStore: tabStore
+                    tabStore: tabStore,
+                    boardStore: boardStore
                 )
             }
             .sheet(item: $renamingProfile) { profile in
                 RenameProfileView(profileStore: profileStore, profile: profile)
+            }
+            .sheet(item: $detailProfile) { profile in
+                ProfileDetailView(
+                    profileStore: profileStore,
+                    profile: profile,
+                    isSelected: profile.id == selectedProfile.id,
+                    canDelete: profileStore.profiles.count > 1 && profile.id != selectedProfile.id,
+                    onClear: {
+                        detailProfile = nil
+                        pendingClearProfile = profile
+                    },
+                    onDelete: {
+                        detailProfile = nil
+                        pendingDeleteProfile = profile
+                    }
+                )
             }
             .confirmationDialog(
                 "「\(pendingClearProfile?.name ?? "")」のログイン状態を消しますか？",
@@ -95,7 +116,7 @@ struct ContentView: View {
                 }
                 Button("キャンセル", role: .cancel) { pendingClearProfile = nil }
             } message: {
-                Text("このプロファイルのタブをすべて閉じ、Cookieとログイン状態を消します。プロファイル自体は残ります。元に戻せません。")
+                Text("このプロファイルのタブをすべて閉じ、Cookieとログイン状態を消します。プロファイル自体は残ります。元に戻せません。サイト側のログインが即座に無効になるとは限りません（サイトからはログアウトされません）。")
             }
             .confirmationDialog(
                 "「\(pendingDeleteProfile?.name ?? "")」を削除しますか？",
@@ -142,6 +163,7 @@ struct ContentView: View {
                         tabStore: tabStore,
                         bookmarkStore: store,
                         profileStore: profileStore,
+                        boardStore: boardStore,
                         tab: tab,
                         profile: profile
                     ) {
@@ -165,12 +187,16 @@ struct ContentView: View {
                             profiles: profileStore.profiles,
                             tabs: tabStore.tabs,
                             selectedProfileID: tabStore.selectedProfileID,
-                            activeTabID: tabStore.activeTabID
+                            activeTabID: tabStore.activeTabID,
+                            boardEntries: boardStore.entries
                         )
                     }
                 }
             }
             .onChange(of: tabStore.tabs) { _, _ in
+                scheduleAgentSync()
+            }
+            .onChange(of: boardStore.entries) { _, _ in
                 scheduleAgentSync()
             }
             .onChange(of: tabStore.selectedProfileID) { _, _ in
@@ -233,6 +259,8 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
 
+            // 破壊的操作（消去・削除）は誤タップ防止のため行メニューには置かず、
+            // プロファイル詳細画面の最下部に隔離する
             Menu {
                 Button {
                     renamingProfile = profile
@@ -240,16 +268,10 @@ struct ContentView: View {
                     Label("名前を変更", systemImage: "pencil")
                 }
                 Button {
-                    pendingClearProfile = profile
+                    detailProfile = profile
                 } label: {
-                    Label("ログイン状態を消す", systemImage: "eraser")
+                    Label("プロファイルの詳細", systemImage: "info.circle")
                 }
-                Button(role: .destructive) {
-                    pendingDeleteProfile = profile
-                } label: {
-                    Label("プロファイルを削除", systemImage: "trash")
-                }
-                .disabled(profileStore.profiles.count <= 1)
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .foregroundStyle(.secondary)
@@ -458,8 +480,52 @@ struct ContentView: View {
             profiles: profileStore.profiles,
             tabs: tabStore.tabs,
             selectedProfileID: tabStore.selectedProfileID,
-            activeTabID: tabStore.activeTabID
+            activeTabID: tabStore.activeTabID,
+            boardEntries: boardStore.entries
         )
+    }
+
+    // MARK: - 共有ボード（全プロファイル共通）
+
+    private var boardSection: some View {
+        Section("共有ボード（全プロファイル共通）") {
+            if boardStore.openEntries.isEmpty {
+                Text("未完了の書き込みはありません。メモ・状況・指示を書くと、どのプロファイルからも同じものが見えます。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(boardStore.openEntries.prefix(3)) { entry in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.text)
+                            .lineLimit(2)
+                        Text("\(entry.authorName)・\(entry.kind.rawValue)・\(ActivitySummary.relativeTimeText(from: entry.createdAt, to: Date()))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if boardStore.openEntries.count > 3 {
+                    Text("ほか\(boardStore.openEntries.count - 3)件")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Button {
+                showActivity = true
+            } label: {
+                Label("共有ボードを開く", systemImage: "rectangle.stack")
+            }
+        }
+    }
+
+    // MARK: - 表示
+
+    private var displaySection: some View {
+        Section("表示") {
+            Toggle("タブの画面画像を保存する", isOn: $tabStore.snapshotPersistenceEnabled)
+            Text("オフのときは、タブの画面画像はメモリだけに置き、アプリを閉じると消えます。オンにすると次回起動時も「全プロファイルの状況」に画像が出ますが、ログイン済みページの画像が端末に残ります（バックアップ対象外・端末ロック中は読めない保護付き）。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - 検証ログ
@@ -564,6 +630,84 @@ struct RenameProfileView: View {
                 }
             }
             .navigationTitle("プロファイル名を変更")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        profileStore.rename(profile, to: name)
+                        profileStore.setColor(profile, colorName: colorName)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                name = profile.name
+                colorName = profile.colorName
+            }
+        }
+    }
+}
+
+// MARK: - プロファイル詳細（破壊的操作はここに隔離）
+
+struct ProfileDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var profileStore: ProfileStore
+    let profile: BrowserProfile
+    let isSelected: Bool
+    let canDelete: Bool
+    let onClear: () -> Void
+    let onDelete: () -> Void
+
+    @State private var name = ""
+    @State private var colorName = "blue"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("プロファイル") {
+                    TextField("プロファイル名", text: $name)
+                    Picker("色", selection: $colorName) {
+                        ForEach(BrowserProfile.colorNames, id: \.self) { colorName in
+                            Text(colorName).tag(colorName)
+                        }
+                    }
+                    if isSelected {
+                        Text("現在選択中のプロファイルです。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        onClear()
+                    } label: {
+                        Label("ログイン状態を消す", systemImage: "eraser")
+                    }
+                    Button(role: .destructive) {
+                        onDelete()
+                    } label: {
+                        Label("プロファイルを削除", systemImage: "trash")
+                    }
+                    .disabled(!canDelete)
+                    if !canDelete {
+                        Text(isSelected
+                            ? "選択中のプロファイルは削除できません。先に別のプロファイルへ切り替えてください。"
+                            : "最後の1件は削除できません。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("危険な操作")
+                } footer: {
+                    Text("どちらも元に戻せません。消去はこのプロファイルのタブを閉じてCookieとログイン状態を消します（プロファイル自体は残ります）。削除はプロファイルごと消し、再ログインが必要になります。サイト側のログインが即座に無効になるとは限りません。")
+                }
+            }
+            .navigationTitle(profile.name)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル") { dismiss() }

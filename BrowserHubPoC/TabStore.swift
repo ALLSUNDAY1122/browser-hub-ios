@@ -49,10 +49,25 @@ final class TabStore: ObservableObject {
     @Published var logs: [SessionLogEntry] = []
     /// タブごとのページスナップショット（別プロファイルの状況確認用）
     @Published var snapshots: [UUID: UIImage] = [:]
+    /// スナップショットをディスクへ保存するか。既定は保存しない（メモリのみ）。
+    /// ログイン済みページの画像が端末に残るため、必要なときだけ有効にする。
+    @Published var snapshotPersistenceEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(snapshotPersistenceEnabled, forKey: Self.snapshotPersistenceKey)
+            if snapshotPersistenceEnabled {
+                for (tabID, image) in snapshots {
+                    persistSnapshot(image, for: tabID)
+                }
+            } else {
+                removeAllPersistedSnapshots()
+            }
+        }
+    }
 
     private static let tabsKey = "browserHub.tabs.v2"
     private static let selectedProfileKey = "browserHub.selectedProfileID.v2"
     private static let activeTabKey = "browserHub.activeTabID.v2"
+    private static let snapshotPersistenceKey = "browserHub.snapshotPersistence.v1"
 
     private var webViews: [UUID: WKWebView] = [:]
     private var coordinators: [UUID: WebViewCoordinator] = [:]
@@ -65,7 +80,13 @@ final class TabStore: ObservableObject {
         if let raw = UserDefaults.standard.string(forKey: Self.activeTabKey) {
             activeTabID = UUID(uuidString: raw)
         }
-        loadSnapshots()
+        snapshotPersistenceEnabled = UserDefaults.standard.bool(forKey: Self.snapshotPersistenceKey)
+        if snapshotPersistenceEnabled {
+            loadSnapshots()
+        } else {
+            // 保存しない設定では、過去に保存された画像も残さない
+            removeAllPersistedSnapshots()
+        }
     }
 
     // MARK: - スナップショット（別プロファイルの状況確認用）
@@ -106,7 +127,8 @@ final class TabStore: ObservableObject {
     }
 
     private func persistSnapshot(_ image: UIImage, for tabID: UUID) {
-        guard let directory = Self.snapshotDirectory,
+        guard snapshotPersistenceEnabled,
+              let directory = Self.snapshotDirectory,
               let data = image.jpegData(compressionQuality: 0.6) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // ログイン済みページの画像が残るため、バックアップ対象から外す
@@ -127,6 +149,11 @@ final class TabStore: ObservableObject {
         try? FileManager.default.removeItem(
             at: directory.appendingPathComponent("\(tabID.uuidString).jpg")
         )
+    }
+
+    private func removeAllPersistedSnapshots() {
+        guard let directory = Self.snapshotDirectory else { return }
+        try? FileManager.default.removeItem(at: directory)
     }
 
     // MARK: - 永続化（テスト可能な純粋関数）

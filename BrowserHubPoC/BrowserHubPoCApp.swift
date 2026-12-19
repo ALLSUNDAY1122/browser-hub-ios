@@ -6,19 +6,48 @@ struct BrowserHubPoCApp: App {
     @StateObject private var profileStore = ProfileStore()
     @StateObject private var tabStore = TabStore()
     @StateObject private var agentSyncStore = AgentSyncStore()
+    @StateObject private var boardStore = BoardStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            ContentView(
-                store: store,
-                profileStore: profileStore,
-                tabStore: tabStore,
-                agentSyncStore: agentSyncStore
-            )
-                .onOpenURL { url in
-                    handleDeepLink(url)
+            ZStack {
+                ContentView(
+                    store: store,
+                    profileStore: profileStore,
+                    tabStore: tabStore,
+                    agentSyncStore: agentSyncStore,
+                    boardStore: boardStore
+                )
+                // Appスイッチャーや画面切り替え時にログイン済みページが見えないよう覆う
+                if scenePhase != .active {
+                    coverView
                 }
+            }
+            .onOpenURL { url in
+                handleDeepLink(url)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    agentSyncStore.noteAppActive()
+                }
+            }
         }
+    }
+
+    private var coverView: some View {
+        ZStack {
+            Color(.systemBackground)
+            VStack(spacing: 12) {
+                Image(systemName: "safari")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.secondary)
+                Text("Browser Hub")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .ignoresSafeArea()
     }
 
     /// ウィジェットのタップ（browserhub://open?id=...）を受けて、

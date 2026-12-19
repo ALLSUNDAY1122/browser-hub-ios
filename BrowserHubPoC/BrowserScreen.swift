@@ -8,6 +8,7 @@ struct BrowserScreen: View {
     @ObservedObject var tabStore: TabStore
     @ObservedObject var bookmarkStore: BookmarkStore
     @ObservedObject var profileStore: ProfileStore
+    @ObservedObject var boardStore: BoardStore
     let tab: BrowserTab
     let profile: BrowserProfile
     var onClose: () -> Void
@@ -83,7 +84,7 @@ struct BrowserScreen: View {
             )
         }
         .sheet(isPresented: $showActivity) {
-            ActivityView(tabStore: tabStore, profileStore: profileStore)
+            ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
         }
     }
 
