@@ -52,22 +52,82 @@ final class ProfileStore: ObservableObject {
         profiles[index].colorName = colorName
     }
 
+    /// 削除・消去の失敗を画面へ伝えるためのメッセージ（成功時は nil）。
+    @Published var operationError: String?
+
     /// プロファイルを削除し、そのデータストア（Cookie・ログイン状態）も消す。
     /// 最後の1件は削除できない。
-    func delete(_ profile: BrowserProfile) {
+    /// データストアの消去が確認できるまでプロファイルは一覧に残す。
+    /// （先に一覧から消すと、消去に失敗したときにログイン情報だけが
+    ///  孤児として残り、再試行の手がかりも失われるため）
+    /// 呼び出し側は先にそのプロファイルのタブ（WebView）をすべて閉じること。
+    /// WebViewが生きている間は remove(forIdentifier:) が「使用中」で失敗する。
+    func delete(_ profile: BrowserProfile) async {
         guard profiles.count > 1 else { return }
-        profiles.removeAll(where: { $0.id == profile.id })
+        operationError = nil
         let identifier = profile.dataStoreIdentifier
-        Task {
-            try? await WKWebsiteDataStore.remove(forIdentifier: identifier)
+        let removed = await Self.removeDataStore(identifier: identifier)
+        if removed {
+            profiles.removeAll(where: { $0.id == profile.id })
+        } else {
+            operationError = "「\(profile.name)」のログイン情報の消去を確認できませんでした。プロファイルは残しています。もう一度削除を試してください。"
         }
     }
 
     /// プロファイルのログイン状態だけを消す（プロファイル自体は残す）。
-    func clearData(of profile: BrowserProfile) {
+    /// 消去の完了を待ってから戻る。呼び出し側は先にタブを閉じること。
+    func clearData(of profile: BrowserProfile) async {
+        operationError = nil
         let store = WKWebsiteDataStore(forIdentifier: profile.dataStoreIdentifier)
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        store.removeData(ofTypes: types, modifiedSince: .distantPast) {}
+        await withCheckedContinuation { continuation in
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+                continuation.resume()
+            }
+        }
+    }
+
+    /// データストアを空にしてから削除し、識別子一覧から消えたことを確認する。
+    /// 使用中エラーに備えて間隔をあけて再試行する。
+    private static func removeDataStore(identifier: UUID) async -> Bool {
+        // まず中身を空にする（削除そのものが失敗してもログイン情報は残らない）。
+        // ストアのオブジェクトが生きていると remove が「使用中」で失敗するため、
+        // 空にする処理は別関数に分け、戻った時点で参照を切ってから削除する。
+        await emptyDataStore(identifier: identifier)
+        for attempt in 1...5 {
+            do {
+                try await WKWebsiteDataStore.remove(forIdentifier: identifier)
+            } catch {
+                // 使用中など。少し待って再試行する
+            }
+            if await !dataStoreExists(identifier: identifier) {
+                return true
+            }
+            if attempt < 5 {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        return await !dataStoreExists(identifier: identifier)
+    }
+
+    private static func emptyDataStore(identifier: UUID) async {
+        let store = WKWebsiteDataStore(forIdentifier: identifier)
+        await withCheckedContinuation { continuation in
+            store.removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast
+            ) {
+                continuation.resume()
+            }
+        }
+    }
+
+    private static func dataStoreExists(identifier: UUID) async -> Bool {
+        await withCheckedContinuation { continuation in
+            WKWebsiteDataStore.fetchAllDataStoreIdentifiers { identifiers in
+                continuation.resume(returning: identifiers.contains(identifier))
+            }
+        }
     }
 }
 

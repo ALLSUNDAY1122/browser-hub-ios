@@ -7,6 +7,7 @@ struct ContentView: View {
     @ObservedObject var store: BookmarkStore
     @ObservedObject var profileStore: ProfileStore
     @ObservedObject var tabStore: TabStore
+    @ObservedObject var agentSyncStore: AgentSyncStore
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var newTabURLText = ""
@@ -14,7 +15,10 @@ struct ContentView: View {
     @State private var showAddBookmark = false
     @State private var showAddProfile = false
     @State private var showActivity = false
+    @State private var showAgentSync = false
     @State private var renamingProfile: BrowserProfile?
+    @State private var pendingClearProfile: BrowserProfile?
+    @State private var pendingDeleteProfile: BrowserProfile?
 
     private let presetURLs: [(String, String)] = [
         ("Google", "https://www.google.com/"),
@@ -37,6 +41,7 @@ struct ContentView: View {
                 newTabSection
                 tabSection
                 bookmarkSection
+                agentSyncSection
                 logSection
             }
             .navigationTitle("Browser Hub")
@@ -59,8 +64,76 @@ struct ContentView: View {
             .sheet(isPresented: $showActivity) {
                 ActivityView(tabStore: tabStore, profileStore: profileStore)
             }
+            .sheet(isPresented: $showAgentSync) {
+                AgentSyncSettingsView(
+                    syncStore: agentSyncStore,
+                    profileStore: profileStore,
+                    tabStore: tabStore
+                )
+            }
             .sheet(item: $renamingProfile) { profile in
                 RenameProfileView(profileStore: profileStore, profile: profile)
+            }
+            .confirmationDialog(
+                "「\(pendingClearProfile?.name ?? "")」のログイン状態を消しますか？",
+                isPresented: Binding(
+                    get: { pendingClearProfile != nil },
+                    set: { if !$0 { pendingClearProfile = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("ログイン状態を消す", role: .destructive) {
+                    if let profile = pendingClearProfile {
+                        pendingClearProfile = nil
+                        // 生きているWebViewがCookieを書き戻さないよう、先にタブを閉じる
+                        tabStore.closeAllTabs(of: profile.id)
+                        Task {
+                            await profileStore.clearData(of: profile)
+                            tabStore.log("ログイン状態を消去: \(profile.name)")
+                        }
+                    }
+                }
+                Button("キャンセル", role: .cancel) { pendingClearProfile = nil }
+            } message: {
+                Text("このプロファイルのタブをすべて閉じ、Cookieとログイン状態を消します。プロファイル自体は残ります。元に戻せません。")
+            }
+            .confirmationDialog(
+                "「\(pendingDeleteProfile?.name ?? "")」を削除しますか？",
+                isPresented: Binding(
+                    get: { pendingDeleteProfile != nil },
+                    set: { if !$0 { pendingDeleteProfile = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("プロファイルを削除", role: .destructive) {
+                    if let profile = pendingDeleteProfile {
+                        pendingDeleteProfile = nil
+                        tabStore.closeAllTabs(of: profile.id)
+                        Task {
+                            await profileStore.delete(profile)
+                            if profileStore.profile(for: profile.id) == nil {
+                                tabStore.log("プロファイルを削除: \(profile.name)")
+                                if tabStore.selectedProfileID == profile.id {
+                                    tabStore.selectedProfileID = profileStore.profiles.first?.id
+                                }
+                            }
+                        }
+                    }
+                }
+                Button("キャンセル", role: .cancel) { pendingDeleteProfile = nil }
+            } message: {
+                Text("タブ\(pendingDeleteProfile.map { tabStore.tabs(for: $0.id).count } ?? 0)件と、このプロファイルのログイン状態をすべて消します。元に戻せません。再ログインが必要になります。")
+            }
+            .alert(
+                "消去を確認できませんでした",
+                isPresented: Binding(
+                    get: { profileStore.operationError != nil },
+                    set: { if !$0 { profileStore.operationError = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) { profileStore.operationError = nil }
+            } message: {
+                Text(profileStore.operationError ?? "")
             }
             .fullScreenCover(isPresented: $showBrowser) {
                 if let tab = tabStore.tab(for: tabStore.activeTabID),
@@ -85,6 +158,23 @@ struct ContentView: View {
                 if newPhase == .active {
                     store.reload()
                 }
+                if newPhase == .background, agentSyncStore.isEnabled {
+                    // アプリを離れる時点で最新の状況を送る
+                    Task {
+                        await agentSyncStore.sync(
+                            profiles: profileStore.profiles,
+                            tabs: tabStore.tabs,
+                            selectedProfileID: tabStore.selectedProfileID,
+                            activeTabID: tabStore.activeTabID
+                        )
+                    }
+                }
+            }
+            .onChange(of: tabStore.tabs) { _, _ in
+                scheduleAgentSync()
+            }
+            .onChange(of: tabStore.selectedProfileID) { _, _ in
+                scheduleAgentSync()
             }
             .onAppear {
                 if profileStore.profile(for: tabStore.selectedProfileID) == nil {
@@ -150,19 +240,12 @@ struct ContentView: View {
                     Label("名前を変更", systemImage: "pencil")
                 }
                 Button {
-                    // 生きているWebViewがCookieを書き戻さないよう、先にタブを閉じる
-                    tabStore.closeAllTabs(of: profile.id)
-                    profileStore.clearData(of: profile)
-                    tabStore.log("ログイン状態を消去: \(profile.name)")
+                    pendingClearProfile = profile
                 } label: {
                     Label("ログイン状態を消す", systemImage: "eraser")
                 }
                 Button(role: .destructive) {
-                    tabStore.closeAllTabs(of: profile.id)
-                    profileStore.delete(profile)
-                    if tabStore.selectedProfileID == profile.id {
-                        tabStore.selectedProfileID = profileStore.profiles.first?.id
-                    }
+                    pendingDeleteProfile = profile
                 } label: {
                     Label("プロファイルを削除", systemImage: "trash")
                 }
@@ -337,9 +420,46 @@ struct ContentView: View {
         guard let url = bookmark.url else { return }
         BrowserLauncher.open(url, in: browser) { success in
             DispatchQueue.main.async {
-                tabStore.log("外部起動 \(browser.rawValue): \(success ? "成功" : "失敗") \(url.absoluteString)")
+                tabStore.log("外部起動 \(browser.rawValue): \(success ? "成功" : "失敗") \(url.host ?? "")")
             }
         }
+    }
+
+    // MARK: - エージェント連携
+
+    private var agentSyncSection: some View {
+        Section("エージェント連携") {
+            Button {
+                showAgentSync = true
+            } label: {
+                HStack {
+                    Label("全プロファイルの状況をエージェントへ送る", systemImage: "antenna.radiowaves.left.and.right")
+                    Spacer()
+                    Text(agentSyncStore.isEnabled && agentSyncStore.isConfigured ? "有効" : "未設定")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let lastSyncAt = agentSyncStore.lastSyncAt {
+                Text("最終送信: \(lastSyncAt.formatted(date: .abbreviated, time: .standard))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let lastError = agentSyncStore.lastError {
+                Text(lastError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func scheduleAgentSync() {
+        agentSyncStore.scheduleSync(
+            profiles: profileStore.profiles,
+            tabs: tabStore.tabs,
+            selectedProfileID: tabStore.selectedProfileID,
+            activeTabID: tabStore.activeTabID
+        )
     }
 
     // MARK: - 検証ログ

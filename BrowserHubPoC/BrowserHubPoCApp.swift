@@ -5,10 +5,16 @@ struct BrowserHubPoCApp: App {
     @StateObject private var store = BookmarkStore()
     @StateObject private var profileStore = ProfileStore()
     @StateObject private var tabStore = TabStore()
+    @StateObject private var agentSyncStore = AgentSyncStore()
 
     var body: some Scene {
         WindowGroup {
-            ContentView(store: store, profileStore: profileStore, tabStore: tabStore)
+            ContentView(
+                store: store,
+                profileStore: profileStore,
+                tabStore: tabStore,
+                agentSyncStore: agentSyncStore
+            )
                 .onOpenURL { url in
                     handleDeepLink(url)
                 }

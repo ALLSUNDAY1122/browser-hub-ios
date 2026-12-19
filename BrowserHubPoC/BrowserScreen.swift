@@ -220,7 +220,7 @@ struct BrowserScreen: View {
         guard let url = webView.url ?? tab.url else { return }
         BrowserLauncher.open(url, in: browser) { success in
             DispatchQueue.main.async {
-                tabStore.log("外部起動 \(browser.rawValue): \(success ? "成功" : "失敗") \(url.absoluteString)")
+                tabStore.log("外部起動 \(browser.rawValue): \(success ? "成功" : "失敗") \(url.host ?? "")")
             }
         }
     }

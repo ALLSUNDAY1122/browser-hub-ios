@@ -150,4 +150,45 @@ final class BrowserLauncherTests: XCTestCase {
         XCTAssertTrue(text.contains("■ 個人（タブ0件）"))
         XCTAssertTrue(text.contains("タブがありません"))
     }
+
+    // MARK: - エージェント連携の送信内容
+
+    func testAgentSyncPayloadStripsQueryAndFragment() {
+        let hostPath = AgentSyncPayload.sanitizedHostAndPath(
+            from: "https://example.com/inbox?token=secret123#section"
+        )
+        XCTAssertEqual(hostPath.host, "example.com")
+        XCTAssertEqual(hostPath.path, "/inbox")
+    }
+
+    func testAgentSyncPayloadTruncatesTitle() {
+        let longTitle = String(repeating: "あ", count: 120)
+        XCTAssertEqual(AgentSyncPayload.sanitizedTitle(longTitle).count, 80)
+    }
+
+    func testAgentSyncPayloadCoversProfilesAndActiveFlag() {
+        let personal = BrowserProfile(name: "個人", colorName: "blue")
+        let work = BrowserProfile(name: "仕事", colorName: "green")
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let active = BrowserTab(
+            profileID: work.id,
+            urlString: "https://chatgpt.com/c/abc?x=1",
+            title: "相談中",
+            updatedAt: now
+        )
+        let payload = AgentSyncPayload.make(
+            profiles: [personal, work],
+            tabs: [active],
+            selectedProfileID: work.id,
+            activeTabID: active.id,
+            now: now
+        )
+        XCTAssertEqual(payload.profiles.count, 2)
+        XCTAssertEqual(payload.profiles[0].tabs.count, 0)
+        XCTAssertEqual(payload.profiles[1].tabs.count, 1)
+        XCTAssertTrue(payload.profiles[1].isSelected)
+        XCTAssertTrue(payload.profiles[1].tabs[0].isActive)
+        XCTAssertEqual(payload.profiles[1].tabs[0].host, "chatgpt.com")
+        XCTAssertEqual(payload.profiles[1].tabs[0].path, "/c/abc")
+    }
 }

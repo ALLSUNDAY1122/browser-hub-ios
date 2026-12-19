@@ -109,7 +109,16 @@ final class TabStore: ObservableObject {
         guard let directory = Self.snapshotDirectory,
               let data = image.jpegData(compressionQuality: 0.6) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: directory.appendingPathComponent("\(tabID.uuidString).jpg"))
+        // ログイン済みページの画像が残るため、バックアップ対象から外す
+        var directoryURL = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? directoryURL.setResourceValues(values)
+        // 端末ロック中は読めない保護付きで書く
+        try? data.write(
+            to: directory.appendingPathComponent("\(tabID.uuidString).jpg"),
+            options: [.atomic, .completeFileProtection]
+        )
     }
 
     private func removeSnapshot(for tabID: UUID) {
@@ -162,7 +171,8 @@ final class TabStore: ObservableObject {
         tabs.insert(tab, at: 0)
         selectedProfileID = profileID
         activeTabID = tab.id
-        log("タブ作成: \(url.absoluteString)")
+        // ログは共有され得るため、URL全体ではなくホスト名だけを残す
+        log("タブ作成: \(url.host ?? "")")
         return tab
     }
 
@@ -284,8 +294,11 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme != "http" && scheme != "https" && scheme != "about" && scheme != "data" && scheme != "blob" {
-            // tel: やアプリ連携リンクは外部アプリへ渡す
-            UIApplication.shared.open(url)
+            // tel: やアプリ連携リンクは、利用者がリンクをタップしたときだけ外部アプリへ渡す。
+            // ページ側の自動遷移（リダイレクトやスクリプト）では他アプリを起動させない。
+            if navigationAction.navigationType == .linkActivated {
+                UIApplication.shared.open(url)
+            }
             decisionHandler(.cancel)
             return
         }
