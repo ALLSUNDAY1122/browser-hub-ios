@@ -46,6 +46,12 @@ final class ProfileStore: ObservableObject {
         profiles[index].name = trimmed
     }
 
+    func setColor(_ profile: BrowserProfile, colorName: String) {
+        guard BrowserProfile.colorNames.contains(colorName),
+              let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        profiles[index].colorName = colorName
+    }
+
     /// プロファイルを削除し、そのデータストア（Cookie・ログイン状態）も消す。
     /// 最後の1件は削除できない。
     func delete(_ profile: BrowserProfile) {

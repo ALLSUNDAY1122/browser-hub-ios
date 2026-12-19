@@ -105,4 +105,49 @@ final class BrowserLauncherTests: XCTestCase {
         XCTAssertEqual(decoded.count, 1)
         XCTAssertNil(decoded.first?.profileID)
     }
+
+    // MARK: - 全プロファイルの状況サマリー
+
+    func testActivitySummaryRelativeTime() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(ActivitySummary.relativeTimeText(from: now.addingTimeInterval(-30), to: now), "たった今")
+        XCTAssertEqual(ActivitySummary.relativeTimeText(from: now.addingTimeInterval(-300), to: now), "5分前")
+        XCTAssertEqual(ActivitySummary.relativeTimeText(from: now.addingTimeInterval(-7200), to: now), "2時間前")
+        XCTAssertEqual(ActivitySummary.relativeTimeText(from: now.addingTimeInterval(-172800), to: now), "2日前")
+    }
+
+    func testActivitySummaryTextCoversAllProfiles() {
+        let personal = BrowserProfile(name: "個人", colorName: "blue")
+        let work = BrowserProfile(name: "仕事", colorName: "green")
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let active = BrowserTab(
+            profileID: personal.id,
+            urlString: "https://chatgpt.com/",
+            title: "ChatGPT",
+            updatedAt: now.addingTimeInterval(-120)
+        )
+        let other = BrowserTab(
+            profileID: work.id,
+            urlString: "https://www.notion.so/",
+            title: "Notion",
+            updatedAt: now.addingTimeInterval(-3600)
+        )
+        let text = ActivitySummary.text(
+            profiles: [personal, work],
+            tabs: [active, other],
+            activeTabID: active.id,
+            now: now
+        )
+        XCTAssertTrue(text.contains("■ 個人（タブ1件）"))
+        XCTAssertTrue(text.contains("■ 仕事（タブ1件）"))
+        XCTAssertTrue(text.contains("【表示中】ChatGPT — chatgpt.com（2分前）"))
+        XCTAssertTrue(text.contains("Notion — www.notion.so（1時間前）"))
+    }
+
+    func testActivitySummaryEmptyProfile() {
+        let profile = BrowserProfile(name: "個人", colorName: "blue")
+        let text = ActivitySummary.text(profiles: [profile], tabs: [], activeTabID: nil)
+        XCTAssertTrue(text.contains("■ 個人（タブ0件）"))
+        XCTAssertTrue(text.contains("タブがありません"))
+    }
 }

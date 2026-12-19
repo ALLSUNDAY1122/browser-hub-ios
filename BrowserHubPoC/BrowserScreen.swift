@@ -15,6 +15,7 @@ struct BrowserScreen: View {
     @State private var addressText = ""
     @State private var showSaveBookmark = false
     @State private var showTabSwitcher = false
+    @State private var showActivity = false
     @State private var canGoBack = false
     @State private var canGoForward = false
     @State private var isLoading = false
@@ -38,6 +39,9 @@ struct BrowserScreen: View {
         .onAppear {
             addressText = tab.urlString
             syncState()
+        }
+        .onDisappear {
+            tabStore.captureSnapshot(for: tab.id)
         }
         .onReceive(webView.publisher(for: \.url)) { url in
             if let url { addressText = url.absoluteString }
@@ -77,6 +81,9 @@ struct BrowserScreen: View {
                     onClose()
                 }
             )
+        }
+        .sheet(isPresented: $showActivity) {
+            ActivityView(tabStore: tabStore, profileStore: profileStore)
         }
     }
 
@@ -174,6 +181,12 @@ struct BrowserScreen: View {
 
             Spacer()
 
+            Button { showActivity = true } label: {
+                Image(systemName: "eye")
+            }
+
+            Spacer()
+
             Button { showTabSwitcher = true } label: {
                 Image(systemName: "square.on.square")
             }
@@ -249,7 +262,14 @@ struct TabSwitcherView: View {
                             Button {
                                 onSelect(tab)
                             } label: {
-                                HStack {
+                                HStack(spacing: 10) {
+                                    if let image = tabStore.snapshots[tab.id] {
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 56, height: 40)
+                                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                                    }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(tab.displayTitle)
                                             .foregroundStyle(.primary)
@@ -258,6 +278,9 @@ struct TabSwitcherView: View {
                                             .font(.footnote)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
+                                        Text(ActivitySummary.relativeTimeText(from: tab.updatedAt, to: Date()))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     if tab.id == currentTabID {

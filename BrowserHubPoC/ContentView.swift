@@ -13,8 +13,8 @@ struct ContentView: View {
     @State private var showBrowser = false
     @State private var showAddBookmark = false
     @State private var showAddProfile = false
+    @State private var showActivity = false
     @State private var renamingProfile: BrowserProfile?
-    @State private var renameText = ""
 
     private let presetURLs: [(String, String)] = [
         ("Google", "https://www.google.com/"),
@@ -40,25 +40,27 @@ struct ContentView: View {
                 logSection
             }
             .navigationTitle("Browser Hub")
-            .toolbar { EditButton() }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showActivity = true
+                    } label: {
+                        Label("全プロファイルの状況", systemImage: "eye")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) { EditButton() }
+            }
             .sheet(isPresented: $showAddBookmark) {
                 AddBookmarkView(store: store, profileStore: profileStore, initialProfileID: selectedProfile.id)
             }
             .sheet(isPresented: $showAddProfile) {
                 AddProfileView(profileStore: profileStore)
             }
-            .alert("プロファイル名を変更", isPresented: Binding(
-                get: { renamingProfile != nil },
-                set: { if !$0 { renamingProfile = nil } }
-            )) {
-                TextField("名前", text: $renameText)
-                Button("保存") {
-                    if let renamingProfile {
-                        profileStore.rename(renamingProfile, to: renameText)
-                    }
-                    renamingProfile = nil
-                }
-                Button("キャンセル", role: .cancel) { renamingProfile = nil }
+            .sheet(isPresented: $showActivity) {
+                ActivityView(tabStore: tabStore, profileStore: profileStore)
+            }
+            .sheet(item: $renamingProfile) { profile in
+                RenameProfileView(profileStore: profileStore, profile: profile)
             }
             .fullScreenCover(isPresented: $showBrowser) {
                 if let tab = tabStore.tab(for: tabStore.activeTabID),
@@ -96,78 +98,79 @@ struct ContentView: View {
 
     private var profileSection: some View {
         Section("プロファイル（ログイン状態はプロファイルごとに分離）") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(profileStore.profiles) { profile in
-                        profileChip(profile)
-                    }
-                    Button {
-                        showAddProfile = true
-                    } label: {
-                        Label("追加", systemImage: "plus")
-                            .font(.subheadline)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                    }
-                }
+            ForEach(profileStore.profiles) { profile in
+                profileRow(profile)
             }
-            Text("プロファイルを切り替えると、Cookieとログイン状態も切り替わります。別アカウントでログインしても、元のプロファイルのログインは残ります。")
+            Button {
+                showAddProfile = true
+            } label: {
+                Label("プロファイルを追加", systemImage: "plus")
+            }
+            Text("プロファイルを切り替えると、Cookieとログイン状態も切り替わります。別アカウントでログインしても、元のプロファイルのログインは残ります。名前の変更は各行の「…」からできます。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
     }
 
-    private func profileChip(_ profile: BrowserProfile) -> some View {
+    private func profileRow(_ profile: BrowserProfile) -> some View {
         let isSelected = profile.id == selectedProfile.id
-        return Button {
-            tabStore.selectedProfileID = profile.id
-            tabStore.log("プロファイル切替: \(profile.name)")
-        } label: {
-            HStack(spacing: 5) {
-                Circle().fill(profile.color).frame(width: 10, height: 10)
-                Text(profile.name)
-                    .font(.subheadline.weight(isSelected ? .bold : .regular))
-                Text("\(tabStore.tabs(for: profile.id).count)")
-                    .font(.caption)
+        let tabs = tabStore.tabs(for: profile.id)
+        let lastActivity = tabs.map(\.updatedAt).max()
+        return HStack(spacing: 10) {
+            Button {
+                tabStore.selectedProfileID = profile.id
+                tabStore.log("プロファイル切替: \(profile.name)")
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(profile.color).frame(width: 12, height: 12)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(profile.name)
+                            .foregroundStyle(.primary)
+                            .fontWeight(isSelected ? .bold : .regular)
+                        Text("タブ\(tabs.count)件" + (lastActivity.map {
+                            "・最終更新 \(ActivitySummary.relativeTimeText(from: $0, to: Date()))"
+                        } ?? ""))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(profile.color)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button {
+                    renamingProfile = profile
+                } label: {
+                    Label("名前を変更", systemImage: "pencil")
+                }
+                Button {
+                    // 生きているWebViewがCookieを書き戻さないよう、先にタブを閉じる
+                    tabStore.closeAllTabs(of: profile.id)
+                    profileStore.clearData(of: profile)
+                    tabStore.log("ログイン状態を消去: \(profile.name)")
+                } label: {
+                    Label("ログイン状態を消す", systemImage: "eraser")
+                }
+                Button(role: .destructive) {
+                    tabStore.closeAllTabs(of: profile.id)
+                    profileStore.delete(profile)
+                    if tabStore.selectedProfileID == profile.id {
+                        tabStore.selectedProfileID = profileStore.profiles.first?.id
+                    }
+                } label: {
+                    Label("プロファイルを削除", systemImage: "trash")
+                }
+                .disabled(profileStore.profiles.count <= 1)
+            } label: {
+                Image(systemName: "ellipsis.circle")
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(
-                isSelected ? profile.color.opacity(0.25) : Color.secondary.opacity(0.10),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule().stroke(isSelected ? profile.color : Color.clear, lineWidth: 1.5)
-            )
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button {
-                renameText = profile.name
-                renamingProfile = profile
-            } label: {
-                Label("名前を変更", systemImage: "pencil")
-            }
-            Button {
-                // 生きているWebViewがCookieを書き戻さないよう、先にタブを閉じる
-                tabStore.closeAllTabs(of: profile.id)
-                profileStore.clearData(of: profile)
-                tabStore.log("ログイン状態を消去: \(profile.name)")
-            } label: {
-                Label("ログイン状態を消す", systemImage: "eraser")
-            }
-            Button(role: .destructive) {
-                tabStore.closeAllTabs(of: profile.id)
-                profileStore.delete(profile)
-                if tabStore.selectedProfileID == profile.id {
-                    tabStore.selectedProfileID = profileStore.profiles.first?.id
-                }
-            } label: {
-                Label("プロファイルを削除", systemImage: "trash")
-            }
-            .disabled(profileStore.profiles.count <= 1)
         }
     }
 
@@ -416,6 +419,48 @@ struct AddBookmarkView: View {
                 }
             }
             .onAppear { profileID = initialProfileID }
+        }
+    }
+}
+
+// MARK: - プロファイル名変更
+
+struct RenameProfileView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var profileStore: ProfileStore
+    let profile: BrowserProfile
+
+    @State private var name = ""
+    @State private var colorName = "blue"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("プロファイル名", text: $name)
+                Picker("色", selection: $colorName) {
+                    ForEach(BrowserProfile.colorNames, id: \.self) { colorName in
+                        Text(colorName).tag(colorName)
+                    }
+                }
+            }
+            .navigationTitle("プロファイル名を変更")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        profileStore.rename(profile, to: name)
+                        profileStore.setColor(profile, colorName: colorName)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                name = profile.name
+                colorName = profile.colorName
+            }
         }
     }
 }
