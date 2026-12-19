@@ -239,15 +239,31 @@ struct BoardSyncPayload: Codable, Equatable {
         return String(firstLine.trimmingCharacters(in: .whitespaces).prefix(60))
     }
 
+    /// syncEnabledProfileIDs が渡された場合、送信を有効にしていないプロファイルの
+    /// 項目は鏡に出さない（書いたプロファイルが送信オフ、または宛先が
+    /// 特定の送信オフプロファイルの項目）。設定画面の「オフのプロファイルは
+    /// 鏡に一切出ません」をボード側でも守るため。
+    /// nil の場合は絞り込みなし（テスト用）。
     static func make(
         entries: [BoardEntry],
         profiles: [BrowserProfile],
+        syncEnabledProfileIDs: Set<UUID>? = nil,
         now: Date = Date()
     ) -> BoardSyncPayload {
         let formatter = ISO8601DateFormatter()
         let names = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.name) })
         var blocked = 0
-        let infos = entries.prefix(100).map { entry -> EntryInfo in
+        let visibleEntries = entries.filter { entry in
+            guard let syncEnabledProfileIDs else { return true }
+            if let authorID = entry.authorProfileID, !syncEnabledProfileIDs.contains(authorID) {
+                return false
+            }
+            if let targetID = entry.targetProfileID, !syncEnabledProfileIDs.contains(targetID) {
+                return false
+            }
+            return true
+        }
+        let infos = visibleEntries.prefix(100).map { entry -> EntryInfo in
             let rawSubject = subjectText(from: entry.text)
             let subject = SecretScan.redacted(rawSubject)
             if subject.isEmpty && !rawSubject.isEmpty { blocked += 1 }

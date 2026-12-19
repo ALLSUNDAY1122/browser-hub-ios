@@ -402,6 +402,11 @@ final class AgentSyncStore: ObservableObject {
             activeTabID: activeTabID,
             boardEntries: boardEntries
         )
+        // 連携がオフのときは手動送信でも送らない（「オフで送信が止まる」を守る）。
+        guard isEnabled else {
+            lastError = "エージェント連携がオフのため送信しませんでした。送信するには上のトグルをオンにしてください。"
+            return
+        }
         // 送信中の同時実行はしない（同じファイルへの同時書き込みで競合するため）。
         // 代わりに最新分を覚えておき、終わったら1回だけ送り直す。
         guard !isSyncing else {
@@ -451,9 +456,11 @@ final class AgentSyncStore: ObservableObject {
             )
 
             // 共有ボードの鏡（アプリだけが書くファイル。既定はメタデータのみ）
+            // 送信オフのプロファイルの項目は出さない
             let boardPayload = BoardSyncPayload.make(
                 entries: args.boardEntries,
-                profiles: args.profiles
+                profiles: args.profiles,
+                syncEnabledProfileIDs: syncEnabledProfileIDs
             )
             try await Self.putFile(
                 owner: ownerName,
@@ -622,7 +629,7 @@ struct AgentSyncSettingsView: View {
                     Text("相互共有の本体はアプリ内の共有ボードです。この連携は、送信を有効にしたプロファイルの状況と共有ボードのメタデータをプライベートGitHubリポジトリへ写し、端末の外のAIエージェントが読めるようにするものです。現在は片方向で、エージェントからの指示は取り込みません。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("Cookie・パスワード・ページ本文・画面画像は送りません。タブはホスト名だけを送り、タイトルとパスは下の許可ホストに登録したものだけ送ります。URLのクエリ文字列は送りません。共有ボードの本文は「外部共有可」にした項目だけ送ります。秘密情報らしい文字列が混ざった項目は落として送ります。")
+                    Text("Cookie・パスワード・ページ本文・画面画像は送りません。タブはホスト名だけを送り、タイトルとパスは下の許可ホストに登録したものだけ送ります。URLのクエリ文字列は送りません。共有ボードは各項目の1行目（件名）と種類・時刻を送り、2行目以降は「外部共有可」にした項目だけ送ります。秘密情報らしい文字列が混ざった項目は落として送ります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -722,7 +729,7 @@ struct AgentSyncSettingsView: View {
                             Text("今すぐ送信")
                         }
                     }
-                    .disabled(!syncStore.isConfigured || syncStore.isSyncing)
+                    .disabled(!syncStore.isEnabled || !syncStore.isConfigured || syncStore.isSyncing)
 
                     if let lastSyncAt = syncStore.lastSyncAt {
                         Text("最終送信: \(lastSyncAt.formatted(date: .abbreviated, time: .standard))")

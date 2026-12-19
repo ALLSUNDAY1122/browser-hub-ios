@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// v2 ホーム画面。
-/// プロファイルごとにCookie・ログイン状態を分離した内蔵ブラウザが主役。
-/// 外部ブラウザ起動（v1のPoC-A）はブックマークとブラウザ画面のメニューに残す。
+/// ホーム画面（起動時の初期画面）。
+/// 2026-12-19 浩平の指示で、利用頻度の高い「タブとプロファイル」画面
+/// （プロファイルごとにタブ一覧が見える画面）をホームにした。
+/// ブラウザ画面の「ホームに戻る」でもこの画面へ戻る。
+/// 共有ボード・ブックマーク・連携設定・ログは下部に残す。
 struct ContentView: View {
     @ObservedObject var store: BookmarkStore
     @ObservedObject var profileStore: ProfileStore
@@ -11,7 +13,7 @@ struct ContentView: View {
     @ObservedObject var boardStore: BoardStore
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var newTabURLText = ""
+    @State private var newTabProfile: BrowserProfile?
     @State private var showBrowser = false
     @State private var showAddBookmark = false
     @State private var showAddProfile = false
@@ -39,16 +41,15 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
-                profileSection
+                overviewSections
+                addProfileSection
                 boardSection
-                newTabSection
-                tabSection
                 bookmarkSection
                 agentSyncSection
                 displaySection
                 logSection
             }
-            .navigationTitle("Browser Hub")
+            .navigationTitle("タブとプロファイル")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -58,6 +59,9 @@ struct ContentView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) { EditButton() }
+            }
+            .sheet(item: $newTabProfile) { profile in
+                NewTabView(tabStore: tabStore, profile: profile, presetURLs: presetURLs)
             }
             .sheet(isPresented: $showAddBookmark) {
                 AddBookmarkView(store: store, profileStore: profileStore, initialProfileID: selectedProfile.id)
@@ -210,162 +214,131 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - プロファイル
+    // MARK: - タブとプロファイル（ホーム）
 
-    private var profileSection: some View {
-        Section("プロファイル（ログイン状態はプロファイルごとに分離）") {
-            ForEach(profileStore.profiles) { profile in
-                profileRow(profile)
+    /// プロファイルごとのタブ一覧。タップでそのタブを開く。
+    private var overviewSections: some View {
+        ForEach(profileStore.profiles) { profile in
+            Section {
+                let tabs = tabStore.tabs(for: profile.id)
+                    .sorted { $0.updatedAt > $1.updatedAt }
+                if tabs.isEmpty {
+                    Text("タブがありません")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(tabs) { tab in
+                    Button {
+                        tabStore.activate(tab)
+                        showBrowser = true
+                    } label: {
+                        overviewTabRow(tab: tab, profile: profile)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button("閉じる", role: .destructive) {
+                            tabStore.close(tab)
+                        }
+                    }
+                }
+                Button {
+                    newTabProfile = profile
+                } label: {
+                    Label("\(profile.name)で新規タブ", systemImage: "plus")
+                }
+            } header: {
+                HStack(spacing: 6) {
+                    Circle().fill(profile.color).frame(width: 10, height: 10)
+                    Text(profile.name)
+                    if profile.id == tabStore.selectedProfileID {
+                        Text("現在")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(profile.color.opacity(0.25), in: Capsule())
+                    }
+                    Spacer()
+                    Text("タブ\(tabStore.tabs(for: profile.id).count)件")
+                    // 破壊的操作（消去・削除）は誤タップ防止のためここには置かず、
+                    // プロファイル詳細画面の最下部に隔離する
+                    Menu {
+                        Button {
+                            renamingProfile = profile
+                        } label: {
+                            Label("名前を変更", systemImage: "pencil")
+                        }
+                        Button {
+                            detailProfile = profile
+                        } label: {
+                            Label("プロファイルの詳細", systemImage: "info.circle")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
+        }
+    }
+
+    private func overviewTabRow(tab: BrowserTab, profile: BrowserProfile) -> some View {
+        HStack(spacing: 10) {
+            overviewThumbnail(for: tab)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(tab.displayTitle)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if tab.id == tabStore.activeTabID {
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(profile.color)
+                    }
+                }
+                Text(tab.urlString)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(ActivitySummary.relativeTimeText(from: tab.updatedAt, to: Date()))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func overviewThumbnail(for tab: BrowserTab) -> some View {
+        if let image = tabStore.snapshots[tab.id] {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 72, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.secondary.opacity(0.25), lineWidth: 0.5)
+                )
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.secondary.opacity(0.12))
+                Image(systemName: "globe")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 72, height: 52)
+        }
+    }
+
+    private var addProfileSection: some View {
+        Section {
             Button {
                 showAddProfile = true
             } label: {
                 Label("プロファイルを追加", systemImage: "plus")
             }
-            Text("プロファイルを切り替えると、Cookieとログイン状態も切り替わります。別アカウントでログインしても、元のプロファイルのログインは残ります。名前の変更は各行の「…」からできます。")
+            Text("プロファイルごとにCookieとログイン状態が分かれます。別アカウントでログインしても、元のプロファイルのログインは残ります。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private func profileRow(_ profile: BrowserProfile) -> some View {
-        let isSelected = profile.id == selectedProfile.id
-        let tabs = tabStore.tabs(for: profile.id)
-        let lastActivity = tabs.map(\.updatedAt).max()
-        return HStack(spacing: 10) {
-            Button {
-                tabStore.selectedProfileID = profile.id
-                tabStore.log("プロファイル切替: \(profile.name)")
-            } label: {
-                HStack(spacing: 8) {
-                    Circle().fill(profile.color).frame(width: 12, height: 12)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(profile.name)
-                            .foregroundStyle(.primary)
-                            .fontWeight(isSelected ? .bold : .regular)
-                        Text("タブ\(tabs.count)件" + (lastActivity.map {
-                            "・最終更新 \(ActivitySummary.relativeTimeText(from: $0, to: Date()))"
-                        } ?? ""))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(profile.color)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            // 破壊的操作（消去・削除）は誤タップ防止のため行メニューには置かず、
-            // プロファイル詳細画面の最下部に隔離する
-            Menu {
-                Button {
-                    renamingProfile = profile
-                } label: {
-                    Label("名前を変更", systemImage: "pencil")
-                }
-                Button {
-                    detailProfile = profile
-                } label: {
-                    Label("プロファイルの詳細", systemImage: "info.circle")
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    // MARK: - 新規タブ
-
-    private var newTabSection: some View {
-        Section("\(selectedProfile.name)で開く") {
-            HStack {
-                TextField("URLまたは検索語", text: $newTabURLText)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onSubmit { openNewTab(from: newTabURLText) }
-                Button("開く") { openNewTab(from: newTabURLText) }
-                    .disabled(newTabURLText.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(presetURLs, id: \.1) { preset in
-                        Button(preset.0) {
-                            tabStore.openOrActivate(
-                                profileID: selectedProfile.id,
-                                urlString: preset.1,
-                                title: preset.0
-                            )
-                        }
-                        .font(.subheadline)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.secondary.opacity(0.10), in: Capsule())
-                    }
-                }
-            }
-        }
-    }
-
-    private func openNewTab(from text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let looksLikeURL = trimmed.contains(".") && !trimmed.contains(" ")
-        let urlString: String
-        if looksLikeURL {
-            urlString = trimmed
-        } else {
-            var components = URLComponents()
-            components.scheme = "https"
-            components.host = "www.google.com"
-            components.path = "/search"
-            components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
-            urlString = components.url?.absoluteString ?? trimmed
-        }
-        tabStore.openOrActivate(profileID: selectedProfile.id, urlString: urlString)
-        newTabURLText = ""
-    }
-
-    // MARK: - タブ
-
-    private var tabSection: some View {
-        Section("\(selectedProfile.name)のタブ") {
-            let tabs = tabStore.tabs(for: selectedProfile.id)
-            if tabs.isEmpty {
-                Text("タブがありません")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(tabs) { tab in
-                HStack {
-                    Button {
-                        tabStore.activate(tab)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tab.displayTitle)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(tab.urlString)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    Button {
-                        tabStore.close(tab)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
         }
     }
 
@@ -548,6 +521,77 @@ struct ContentView: View {
                     tabStore.clearLogs()
                 }
             }
+        }
+    }
+}
+
+// MARK: - 新規タブ
+
+struct NewTabView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var tabStore: TabStore
+    let profile: BrowserProfile
+    let presetURLs: [(String, String)]
+
+    @State private var urlText = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("\(profile.name)で開く") {
+                    TextField("URLまたは検索語", text: $urlText)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit { open(from: urlText) }
+                }
+                Section("よく使うサイト") {
+                    ForEach(presetURLs, id: \.1) { preset in
+                        Button(preset.0) {
+                            openTab(urlString: preset.1, title: preset.0)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("新規タブ")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("開く") { open(from: urlText) }
+                        .disabled(urlText.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func open(from text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let looksLikeURL = trimmed.contains(".") && !trimmed.contains(" ")
+        let urlString: String
+        if looksLikeURL {
+            urlString = trimmed
+        } else {
+            var components = URLComponents()
+            components.scheme = "https"
+            components.host = "www.google.com"
+            components.path = "/search"
+            components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+            urlString = components.url?.absoluteString ?? trimmed
+        }
+        openTab(urlString: urlString, title: "")
+    }
+
+    /// シートを閉じてからタブを開く（シート表示中に全画面カバーを出すと
+    /// 表示が競合するため、少し遅らせてブラウザ画面を開く）。
+    private func openTab(urlString: String, title: String) {
+        dismiss()
+        let profileID = profile.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            tabStore.openOrActivate(profileID: profileID, urlString: urlString, title: title)
         }
     }
 }

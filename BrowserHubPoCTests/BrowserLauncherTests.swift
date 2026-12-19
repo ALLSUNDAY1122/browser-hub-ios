@@ -351,6 +351,44 @@ final class BrowserLauncherTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(payload.blockedCount, 1)
     }
 
+    func testBoardSyncPayloadExcludesSyncDisabledProfiles() {
+        let personal = BrowserProfile(name: "個人", colorName: "blue")
+        let work = BrowserProfile(name: "仕事", colorName: "green")
+        // 送信オフ（仕事）が書いた項目は出ない
+        let byDisabled = BoardEntry(
+            kind: .status,
+            text: "仕事の状況",
+            authorProfileID: work.id,
+            authorName: "仕事",
+            createdAt: Date(timeIntervalSince1970: 1_000)
+        )
+        // 送信オフ（仕事）宛ての項目も出ない
+        let toDisabled = BoardEntry(
+            kind: .instruction,
+            text: "仕事への指示",
+            authorProfileID: personal.id,
+            authorName: "個人",
+            targetProfileID: work.id,
+            createdAt: Date(timeIntervalSince1970: 2_000)
+        )
+        // 送信オン（個人）が全体宛てに書いた項目は出る
+        let visible = BoardEntry(
+            kind: .note,
+            text: "全体へのメモ",
+            authorProfileID: personal.id,
+            authorName: "個人",
+            createdAt: Date(timeIntervalSince1970: 3_000)
+        )
+        let payload = BoardSyncPayload.make(
+            entries: [byDisabled, toDisabled, visible],
+            profiles: [personal, work],
+            syncEnabledProfileIDs: [personal.id]
+        )
+        XCTAssertEqual(payload.entries.count, 1)
+        XCTAssertEqual(payload.entries[0].subject, "全体へのメモ")
+        XCTAssertEqual(payload.entries[0].targetProfileName, "全体")
+    }
+
     func testBoardSubjectExtraction() {
         XCTAssertEqual(BoardSyncPayload.subjectText(from: "1行目\n2行目"), "1行目")
         XCTAssertEqual(BoardSyncPayload.subjectText(from: "  空白あり  "), "空白あり")

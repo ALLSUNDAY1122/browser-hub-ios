@@ -70,7 +70,10 @@ struct BrowserHubPoCApp: App {
               let bookmark = store.bookmarks.first(where: { $0.id == id }) else {
             return
         }
-        let profileID = bookmark.profileID ?? profileStore.profiles.first?.id
+        // 紐付け先プロファイルが削除済みの場合は先頭プロファイルで開く
+        // （存在しないプロファイルのタブを作ると画面が開けなくなるため）
+        let profileID = profileStore.profile(for: bookmark.profileID)?.id
+            ?? profileStore.profiles.first?.id
         guard let profileID else { return }
         tabStore.openOrActivate(
             profileID: profileID,
