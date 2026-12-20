@@ -29,8 +29,10 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           PROFILE=$(jq -r '.profile // "production"' release/eas-command.json)
-          if [ "$PROFILE" = "production" ]; then
-            eas build --platform ios --profile production --non-interactive --auto-submit
+          if [ "$PROFILE" = "public-submit" ]; then
+            eas submit --platform ios --profile public --latest --non-interactive
+          elif [ "$PROFILE" = "production" ] || [ "$PROFILE" = "public" ]; then
+            eas build --platform ios --profile "$PROFILE" --non-interactive --auto-submit
           else
             eas build --platform ios --profile "$PROFILE" --non-interactive
           fi
