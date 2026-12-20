@@ -54,9 +54,9 @@ build:
           set -e
           PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
           mkdir -p "$PROFILE_DIR"
-          base64 -d ci/profiles/browserhubpoc_appstore_eas.mobileprovision.b64 > "$PROFILE_DIR/01646e55-9ef9-4057-b1e0-f2165055832c.mobileprovision"
-          base64 -d ci/profiles/browserhubpoc_share_appstore_eas.mobileprovision.b64 > "$PROFILE_DIR/b5fae812-3b10-4e23-85c8-b9b8b118e0e6.mobileprovision"
-          base64 -d ci/profiles/browserhubpoc_widget_appstore_eas.mobileprovision.b64 > "$PROFILE_DIR/d0814041-71c8-4a5c-808e-99aa9d84c945.mobileprovision"
+          base64 -D < ci/profiles/browserhubpoc_appstore_eas.mobileprovision.b64 > "$PROFILE_DIR/01646e55-9ef9-4057-b1e0-f2165055832c.mobileprovision"
+          base64 -D < ci/profiles/browserhubpoc_share_appstore_eas.mobileprovision.b64 > "$PROFILE_DIR/b5fae812-3b10-4e23-85c8-b9b8b118e0e6.mobileprovision"
+          base64 -D < ci/profiles/browserhubpoc_widget_appstore_eas.mobileprovision.b64 > "$PROFILE_DIR/d0814041-71c8-4a5c-808e-99aa9d84c945.mobileprovision"
           python3 ci/patch_signing.py
           grep -oE '(CODE_SIGN_STYLE|PROVISIONING_PROFILE_SPECIFIER) = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort | uniq -c
     - eas/run_fastlane
