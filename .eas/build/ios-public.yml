@@ -74,16 +74,20 @@ build:
           echo "Gymfile path: [$GYMFILE]"
           test -n "$GYMFILE"
           python3 - "$GYMFILE" <<'PY'
-          import sys
+          import re, sys
           path = sys.argv[1]
           text = open(path).read()
-          if "configuration:" not in text:
+          if re.search(r'configuration:\s*"[^"]*"', text):
+              text = re.sub(
+                  r'configuration:\s*"[^"]*"', 'configuration: "Public"', text, count=1
+              )
+          else:
               text = text.replace(
                   'scheme: "BrowserHubPoC"',
                   'scheme: "BrowserHubPoC",\n  configuration: "Public"',
                   1,
               )
-              open(path, "w").write(text)
+          open(path, "w").write(text)
           print(open(path).read())
           PY
           # Install the public provisioning profiles listed in the manifest.
