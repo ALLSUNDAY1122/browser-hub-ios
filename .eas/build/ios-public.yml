@@ -67,10 +67,25 @@ build:
           set -e
           # Archive with the Public configuration (the scheme's archive
           # configuration is Release, which is the internal build).
-          GYMFILE=$(ls ios/Gymfile Gymfile ios/fastlane/Gymfile 2>/dev/null | head -1)
+          GYMFILE=""
+          for p in ios/Gymfile Gymfile ios/fastlane/Gymfile; do
+            if [ -f "$p" ]; then GYMFILE="$p"; break; fi
+          done
+          echo "Gymfile path: [$GYMFILE]"
           test -n "$GYMFILE"
-          grep -q 'configuration:' "$GYMFILE" || sed -i '' 's|scheme: "BrowserHubPoC"|scheme: "BrowserHubPoC",\n  configuration: "Public"|' "$GYMFILE"
-          grep -n 'configuration' "$GYMFILE"
+          python3 - "$GYMFILE" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path).read()
+          if "configuration:" not in text:
+              text = text.replace(
+                  'scheme: "BrowserHubPoC"',
+                  'scheme: "BrowserHubPoC",\n  configuration: "Public"',
+                  1,
+              )
+              open(path, "w").write(text)
+          print(open(path).read())
+          PY
           # Install the public provisioning profiles listed in the manifest.
           python3 - <<'PY'
           import base64, json, os, sys
