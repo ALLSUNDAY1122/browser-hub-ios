@@ -1,18 +1,31 @@
 #!/usr/bin/env python3
-"""Generate the 1024x1024 app icon (stdlib only, no PIL needed on CI)."""
+"""Generate the 1024x1024 app icon (stdlib only, no PIL needed on CI).
+
+Design B (chosen 2026-12-20): deep navy background with four compass
+rings in a 2x2 grid, each ring a different profile color with a needle
+pointing a different way.
+"""
 import math
 import os
 import struct
 import zlib
 
 S = 1024
-TOP = (24, 32, 86)
-BOT = (0, 140, 160)
-WHITE = (255, 255, 255)
-SOFT = (168, 200, 214)
-CX = CY = S / 2
-R = 330.0
-RING_W = 46.0
+BG = (10, 16, 48)  # deep navy
+
+# (center_x, center_y, color, needle_angle_deg)
+CENTERS = [
+    (S * 0.27, S * 0.27, (0, 229, 255), -90),    # cyan, pointing up
+    (S * 0.73, S * 0.27, (46, 204, 113), 0),     # green, pointing right
+    (S * 0.27, S * 0.73, (255, 171, 0), -50),    # amber, pointing up-right
+    (S * 0.73, S * 0.73, (255, 0, 200), 130),    # magenta, pointing down-left
+]
+R_OUT = 190.0       # outer ring radius
+RING_W = 26.0       # outer ring width
+R_IN = 158.0        # inner ring radius
+RING_W_IN = 7.0     # inner ring width
+NEEDLE_LEN = 128.0  # needle half-length
+NEEDLE_W = 30.0     # needle half-width at center
 
 
 def in_triangle(px, py, a, b, c):
@@ -27,35 +40,34 @@ def in_triangle(px, py, a, b, c):
     return not (neg and pos)
 
 
-def needle(angle_deg):
+def needle_triangles(cx, cy, angle_deg):
     a = math.radians(angle_deg)
-    tip = (CX + math.cos(a) * (R - 90), CY + math.sin(a) * (R - 90))
+    tip = (cx + math.cos(a) * NEEDLE_LEN, cy + math.sin(a) * NEEDLE_LEN)
+    tail = (cx - math.cos(a) * NEEDLE_LEN, cy - math.sin(a) * NEEDLE_LEN)
     p = math.radians(angle_deg + 90)
-    w = 70
-    p1 = (CX + math.cos(p) * w, CY + math.sin(p) * w)
-    p2 = (CX - math.cos(p) * w, CY - math.sin(p) * w)
-    return tip, p1, p2
+    p1 = (cx + math.cos(p) * NEEDLE_W, cy + math.sin(p) * NEEDLE_W)
+    p2 = (cx - math.cos(p) * NEEDLE_W, cy - math.sin(p) * NEEDLE_W)
+    return (tip, p1, p2), (tail, p1, p2)
 
 
-NORTH = needle(-35)
-SOUTH = needle(145)
+COMPASSES = []
+for cx, cy, color, angle in CENTERS:
+    front, back = needle_triangles(cx, cy, angle)
+    COMPASSES.append((cx, cy, color, front, back))
 
 
 def pixel(x, y):
-    t = y / S
-    r = int(TOP[0] + (BOT[0] - TOP[0]) * t)
-    g = int(TOP[1] + (BOT[1] - TOP[1]) * t)
-    b = int(TOP[2] + (BOT[2] - TOP[2]) * t)
-    dist = math.hypot(x - CX, y - CY)
-    if abs(dist - R) <= RING_W / 2:
-        return WHITE
-    if dist <= 34:
-        return WHITE
-    if in_triangle(x, y, *NORTH):
-        return WHITE
-    if in_triangle(x, y, *SOUTH):
-        return SOFT
-    return (r, g, b)
+    for cx, cy, color, front, back in COMPASSES:
+        dist = math.hypot(x - cx, y - cy)
+        if dist > R_OUT + RING_W:
+            continue
+        if abs(dist - R_OUT) <= RING_W / 2:
+            return color
+        if abs(dist - R_IN) <= RING_W_IN / 2:
+            return color
+        if in_triangle(x, y, *front) or in_triangle(x, y, *back):
+            return color
+    return BG
 
 
 def chunk(tag, data):
