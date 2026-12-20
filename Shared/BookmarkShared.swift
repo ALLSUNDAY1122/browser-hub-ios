@@ -4,7 +4,18 @@ import Foundation
 /// データ共有は App Groups の UserDefaults を使う。
 /// App Group ID は3ターゲットの entitlements と一致させること。
 enum BrowserHubShared {
-    static let appGroupID = "group.jp.allsunday1122.browserhubpoc"
+    /// App Group ID。Info.plist の BrowserHubAppGroupID（ビルド設定
+    /// BROWSERHUB_APP_GROUP_ID から展開）で構成ごとに切り替える。
+    /// 内部用：group.jp.allsunday1122.browserhubpoc
+    /// 公開用（Public構成）：group.jp.allsunday1122.browserhub
+    /// 3ターゲット（本体・Share・Widget）すべてに同じキーを置く。
+    static var appGroupID: String {
+        if let value = Bundle.main.object(forInfoDictionaryKey: "BrowserHubAppGroupID") as? String,
+           !value.isEmpty, !value.hasPrefix("$(") {
+            return value
+        }
+        return "group.jp.allsunday1122.browserhubpoc"
+    }
     static let bookmarksKey = "browserHubPoC.bookmarks.v1"
     static let profilesKey = "browserHubPoC.profiles.v1"
     static let urlScheme = "browserhub"

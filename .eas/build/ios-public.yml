@@ -1,9 +1,18 @@
-# EAS custom build for the Browser Hub PUBLIC configuration.
-# Purpose: verify that the Public build configuration (PUBLIC_BUILD,
-# agent-sync code excluded at compile time) archives cleanly.
-# No signing and no TestFlight submission: compile/link verification only.
+# EAS custom build for the Browser Hub PUBLIC release.
+# Builds the Public configuration (PUBLIC_BUILD: agent-sync code excluded
+# at compile time, public bundle IDs jp.allsunday1122.browserhub*,
+# public App Group group.jp.allsunday1122.browserhub) with signing,
+# verifies the shipped binary contains no agent-sync code, and uploads
+# the artifact. Submission uses the eas.json "public" submit profile
+# (ascAppId is a placeholder until the public ASC app exists).
+#
+# Prerequisites before this build can succeed:
+# - EAS credentials registered for jp.allsunday1122.browserhub (+ .share/.widget)
+# - Real provisioning profiles placed in ci/profiles-public/ with real
+#   names/UUIDs filled into ci/profiles-public/profiles.json
+# The unsigned compile check lives in ios-public-check.yml (public-test).
 build:
-  name: Browser Hub iOS (public configuration check)
+  name: Browser Hub iOS (public release)
   steps:
     - eas/checkout
     - eas/install_node_modules
@@ -24,6 +33,9 @@ build:
             -e 's|INFOPLIST_FILE = "BrowserHub|INFOPLIST_FILE = "../BrowserHub|g' \
             ios/BrowserHubPoC.xcodeproj/project.pbxproj
           grep -oE '(CODE_SIGN_ENTITLEMENTS|INFOPLIST_FILE) = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort -u
+          # The public configuration must carry the public bundle IDs.
+          grep -c "jp.allsunday1122.browserhub.share" ios/BrowserHubPoC.xcodeproj/project.pbxproj
+          grep -c "BrowserHubPoC.public.entitlements" ios/BrowserHubPoC.xcodeproj/project.pbxproj
           # The privacy manifest must be part of the app target resources.
           grep -c "PrivacyInfo.xcprivacy" ios/BrowserHubPoC.xcodeproj/project.pbxproj
           ls ios
@@ -38,20 +50,61 @@ build:
             -project ios/BrowserHubPoC.xcodeproj \
             -scheme BrowserHubPoC \
             -destination "platform=iOS Simulator,id=$SIM_ID"
+    - eas/resolve_build_config
+    - eas/resolve_apple_team_id_from_credentials:
+        id: resolve_apple_team_id_from_credentials
+    - eas/configure_ios_credentials
+    - eas/configure_ios_version:
+        inputs:
+          build_number: "1"
+          app_version: "1.0.0"
+    - eas/generate_gymfile_from_template:
+        inputs:
+          credentials: ${ eas.job.secrets.buildCredentials }
     - run:
-        name: Archive Public configuration
+        name: Install public profiles and patch signing
         command: |
           set -e
-          xcodebuild archive \
-            -project ios/BrowserHubPoC.xcodeproj \
-            -scheme BrowserHubPoC \
-            -configuration Public \
-            -destination "generic/platform=iOS" \
-            -archivePath build/BrowserHubPublic.xcarchive \
-            CODE_SIGNING_ALLOWED=NO
-          APP_BINARY="build/BrowserHubPublic.xcarchive/Products/Applications/BrowserHubPoC.app/BrowserHubPoC"
+          # Archive with the Public configuration (the scheme's archive
+          # configuration is Release, which is the internal build).
+          GYMFILE=$(ls ios/Gymfile Gymfile ios/fastlane/Gymfile 2>/dev/null | head -1)
+          test -n "$GYMFILE"
+          grep -q 'configuration:' "$GYMFILE" || sed -i '' 's|scheme: "BrowserHubPoC"|scheme: "BrowserHubPoC",\n  configuration: "Public"|' "$GYMFILE"
+          grep -n 'configuration' "$GYMFILE"
+          # Install the public provisioning profiles listed in the manifest.
+          python3 - <<'PY'
+          import base64, json, os, sys
+          from pathlib import Path
+          manifest = json.loads(Path("ci/profiles-public/profiles.json").read_text())
+          profile_dir = Path.home() / "Library/MobileDevice/Provisioning Profiles"
+          profile_dir.mkdir(parents=True, exist_ok=True)
+          for bundle_id, info in manifest["profiles"].items():
+              if "PUBLIC_" in info["uuid"]:
+                  print(f"ERROR: profile UUID for {bundle_id} is still a placeholder")
+                  sys.exit(1)
+              source = Path("ci/profiles-public") / info["file"]
+              if not source.exists():
+                  print(f"ERROR: {source} not found; place the public profiles first")
+                  sys.exit(1)
+              (profile_dir / f'{info["uuid"]}.mobileprovision').write_bytes(
+                  base64.b64decode(source.read_text())
+              )
+              print(f'installed {bundle_id} -> {info["uuid"]}')
+          PY
+          python3 ci/patch_signing.py --variant public
+          grep -oE '(CODE_SIGN_STYLE|PROVISIONING_PROFILE_SPECIFIER) = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort | uniq -c
+    - eas/run_fastlane
+    - run:
+        name: Verify public binary contains no agent-sync code
+        command: |
+          set -e
+          IPA=$(find . -name '*.ipa' -not -path './node_modules/*' | head -1)
+          test -n "$IPA"
+          echo "Checking $IPA"
+          rm -rf /tmp/public-ipa && mkdir -p /tmp/public-ipa
+          unzip -q "$IPA" -d /tmp/public-ipa
+          APP_BINARY=$(find /tmp/public-ipa -path '*.app/BrowserHubPoC' | head -1)
           test -f "$APP_BINARY"
-          # The public binary must not contain agent-sync code or wording.
           # grep -a matches raw bytes, so the UTF-8 Japanese wording is covered too.
           if grep -a -q "AgentSync" "$APP_BINARY"; then
             echo "ERROR: agent-sync symbols found in the public binary"
@@ -61,5 +114,7 @@ build:
             echo "ERROR: agent-sync wording found in the public binary"
             exit 1
           fi
-          echo "Public archive OK; no agent-sync code in the binary."
-          ls build/BrowserHubPublic.xcarchive/Products/Applications/BrowserHubPoC.app
+          # The public binary must carry the public product ID (paywall).
+          grep -a -q "jp.allsunday1122.browserhub.profiles.unlock" "$APP_BINARY"
+          echo "Public binary OK; no agent-sync code, paywall product present."
+    - eas/find_and_upload_build_artifacts

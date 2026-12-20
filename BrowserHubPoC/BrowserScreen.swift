@@ -37,6 +37,14 @@ struct BrowserScreen: View {
             Rectangle()
                 .fill(profile.color)
                 .frame(height: 4)
+            if LandingBanner.shouldShow(
+                notice: tabStore.landingNotice,
+                currentTabID: tab.id,
+                now: Date()
+            ) {
+                landingBanner
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             headerBar
             if showFindBar {
                 findBar
@@ -48,6 +56,15 @@ struct BrowserScreen: View {
             WebViewRepresentable(webView: webView)
                 .ignoresSafeArea(.container, edges: .bottom)
             bottomBar
+        }
+        .animation(.easeInOut(duration: 0.25), value: tabStore.landingNotice)
+        .task(id: tabStore.landingNotice) {
+            // 着地バナーは約2.5秒で自動的に消す
+            guard let notice = tabStore.landingNotice, notice.tabID == tab.id else { return }
+            try? await Task.sleep(nanoseconds: UInt64(LandingBanner.duration * 1_000_000_000))
+            if tabStore.landingNotice == notice {
+                tabStore.clearLandingNotice()
+            }
         }
         .onAppear {
             addressText = tab.urlString
@@ -101,6 +118,31 @@ struct BrowserScreen: View {
         .sheet(isPresented: $showActivity) {
             ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
         }
+    }
+
+    /// 外部リンク着地時に「どのプロファイルで開いたか」を大きく示すバナー。
+    private var landingBanner: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Color.white)
+                .frame(width: 14, height: 14)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("「\(profile.name)」で開きました")
+                    .font(.headline)
+                Text("このリンクはプロファイル「\(profile.name)」のログイン状態で表示されます")
+                    .font(.caption)
+            }
+            Spacer()
+            Button {
+                tabStore.clearLandingNotice()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(profile.color)
     }
 
     private func syncState() {

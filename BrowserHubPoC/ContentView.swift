@@ -13,6 +13,9 @@ struct ContentView: View {
     #if !PUBLIC_BUILD
     @ObservedObject var agentSyncStore: AgentSyncStore
     #endif
+    #if PUBLIC_BUILD
+    @ObservedObject var purchaseStore: PurchaseStore
+    #endif
     @ObservedObject var boardStore: BoardStore
     @Environment(\.scenePhase) private var scenePhase
 
@@ -20,6 +23,7 @@ struct ContentView: View {
     @State private var showBrowser = false
     @State private var showAddBookmark = false
     @State private var showAddProfile = false
+    @State private var showPaywall = false
     @State private var showActivity = false
     @State private var showSyncSettings = false
     @State private var showHistory = false
@@ -80,6 +84,13 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showAddProfile) {
                 AddProfileView(profileStore: profileStore)
+            }
+            .sheet(isPresented: $showPaywall) {
+                #if PUBLIC_BUILD
+                PaywallView(purchaseStore: purchaseStore)
+                #else
+                EmptyView()
+                #endif
             }
             .sheet(isPresented: $showActivity) {
                 ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
@@ -377,16 +388,45 @@ struct ContentView: View {
         }
     }
 
+    /// プロファイルを追加できるか（公開版の課金ゲート）。
+    /// 内部版は常時追加できる。公開版は無料2件まで、購入で無制限。
+    private var canAddProfile: Bool {
+        #if PUBLIC_BUILD
+        return ProfileLimitGate.canAddProfile(
+            currentCount: profileStore.profiles.count,
+            isUnlocked: purchaseStore.isUnlocked,
+            isPublicBuild: true
+        )
+        #else
+        return ProfileLimitGate.canAddProfile(
+            currentCount: profileStore.profiles.count,
+            isUnlocked: false,
+            isPublicBuild: false
+        )
+        #endif
+    }
+
     private var addProfileSection: some View {
         Section {
             Button {
-                showAddProfile = true
+                if canAddProfile {
+                    showAddProfile = true
+                } else {
+                    showPaywall = true
+                }
             } label: {
                 Label("プロファイルを追加", systemImage: "plus")
             }
             Text("プロファイルごとにCookieとログイン状態が分かれます。別アカウントでログインしても、元のプロファイルのログインは残ります。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            #if PUBLIC_BUILD
+            if !purchaseStore.isUnlocked {
+                Text("無料版ではプロファイルは\(ProfileLimitGate.freeProfileLimit)件までです（現在\(profileStore.profiles.count)件）。買い切りで無制限になります。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
         }
     }
 
@@ -610,6 +650,35 @@ struct ContentView: View {
 
     private var displaySection: some View {
         Section("表示") {
+            #if PUBLIC_BUILD
+            HStack {
+                Label("プロファイル数", systemImage: "person.2")
+                Spacer()
+                Text(purchaseStore.isUnlocked ? "無制限（購入済み）" : "無料版（\(ProfileLimitGate.freeProfileLimit)件まで）")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if !purchaseStore.isUnlocked {
+                Button {
+                    showPaywall = true
+                } label: {
+                    HStack {
+                        Text("買い切りで無制限にする")
+                        Spacer()
+                        Text(purchaseStore.displayPrice)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Button("購入を復元") {
+                Task { await purchaseStore.restore() }
+            }
+            if let purchaseError = purchaseStore.purchaseError {
+                Text(purchaseError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            #endif
             Toggle("タブの画面画像を保存する", isOn: $tabStore.snapshotPersistenceEnabled)
             Text("オフのときは、タブの画面画像はメモリだけに置き、アプリを閉じると消えます。オンにすると次回起動時も「全プロファイルの状況」に画像が出ますが、ログイン済みページの画像が端末に残ります（バックアップ対象外・端末ロック中は読めない保護付き）。")
                 .font(.footnote)

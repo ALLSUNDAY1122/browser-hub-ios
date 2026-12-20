@@ -23,9 +23,15 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: MN3D2ZM44N
+    # App Group ID は Info.plist の BrowserHubAppGroupID 経由でコードへ渡す。
+    # 公開版（Public構成）では公開用Bundle ID系統のグループへ切り替える。
+    BROWSERHUB_APP_GROUP_ID: group.jp.allsunday1122.browserhubpoc
+    BROWSERHUB_DISPLAY_NAME: Browser Hub PoC
   configs:
     Public:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PUBLIC_BUILD"
+      BROWSERHUB_APP_GROUP_ID: group.jp.allsunday1122.browserhub
+      BROWSERHUB_DISPLAY_NAME: Browser Hub
 targets:
   BrowserHubPoC:
     type: application
@@ -36,7 +42,8 @@ targets:
     info:
       path: BrowserHubPoC/Info.plist
       properties:
-        CFBundleDisplayName: Browser Hub PoC
+        CFBundleDisplayName: $(BROWSERHUB_DISPLAY_NAME)
+        BrowserHubAppGroupID: $(BROWSERHUB_APP_GROUP_ID)
         CFBundleURLTypes:
           - CFBundleURLName: jp.allsunday1122.browserhubpoc
             CFBundleURLSchemes:
@@ -66,6 +73,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Public:
+          PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhub
+          CODE_SIGN_ENTITLEMENTS: BrowserHubPoC/BrowserHubPoC.public.entitlements
     dependencies:
       - target: BrowserHubShare
         embed: true
@@ -81,6 +92,7 @@ targets:
       path: BrowserHubShare/Info.plist
       properties:
         CFBundleDisplayName: Browser Hubへ保存
+        BrowserHubAppGroupID: $(BROWSERHUB_APP_GROUP_ID)
         NSExtension:
           NSExtensionAttributes:
             NSExtensionActivationRule:
@@ -95,6 +107,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.share
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Public:
+          PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhub.share
+          CODE_SIGN_ENTITLEMENTS: BrowserHubShare/BrowserHubShare.public.entitlements
   BrowserHubWidget:
     type: app-extension
     platform: iOS
@@ -105,6 +121,7 @@ targets:
       path: BrowserHubWidget/Info.plist
       properties:
         CFBundleDisplayName: Browser Hub
+        BrowserHubAppGroupID: $(BROWSERHUB_APP_GROUP_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -113,6 +130,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.widget
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Public:
+          PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhub.widget
+          CODE_SIGN_ENTITLEMENTS: BrowserHubWidget/BrowserHubWidget.public.entitlements
   BrowserHubPoCTests:
     type: bundle.unit-test
     platform: iOS

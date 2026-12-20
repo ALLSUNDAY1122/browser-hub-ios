@@ -1,0 +1,65 @@
+# EAS custom build for the Browser Hub PUBLIC configuration.
+# Purpose: verify that the Public build configuration (PUBLIC_BUILD,
+# agent-sync code excluded at compile time) archives cleanly.
+# No signing and no TestFlight submission: compile/link verification only.
+build:
+  name: Browser Hub iOS (public configuration check)
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - run:
+        name: Generate Xcode project
+        command: |
+          set -e
+          brew install xcodegen
+          python3 scripts/make_icon.py
+          mkdir -p ios
+          xcodegen generate --spec project.yml --project ios
+          # XcodeGen copies path build settings (entitlements, Info.plist)
+          # verbatim; the project now lives in ios/, so point them one level up.
+          sed -i '' \
+            -e 's|CODE_SIGN_ENTITLEMENTS = BrowserHub|CODE_SIGN_ENTITLEMENTS = ../BrowserHub|g' \
+            -e 's|CODE_SIGN_ENTITLEMENTS = "BrowserHub|CODE_SIGN_ENTITLEMENTS = "../BrowserHub|g' \
+            -e 's|INFOPLIST_FILE = BrowserHub|INFOPLIST_FILE = ../BrowserHub|g' \
+            -e 's|INFOPLIST_FILE = "BrowserHub|INFOPLIST_FILE = "../BrowserHub|g' \
+            ios/BrowserHubPoC.xcodeproj/project.pbxproj
+          grep -oE '(CODE_SIGN_ENTITLEMENTS|INFOPLIST_FILE) = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort -u
+          # The privacy manifest must be part of the app target resources.
+          grep -c "PrivacyInfo.xcprivacy" ios/BrowserHubPoC.xcodeproj/project.pbxproj
+          ls ios
+    - run:
+        name: Run unit tests
+        command: |
+          set -e
+          SIM_ID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "Using simulator: $SIM_ID"
+          test -n "$SIM_ID"
+          xcodebuild test \
+            -project ios/BrowserHubPoC.xcodeproj \
+            -scheme BrowserHubPoC \
+            -destination "platform=iOS Simulator,id=$SIM_ID"
+    - run:
+        name: Archive Public configuration
+        command: |
+          set -e
+          xcodebuild archive \
+            -project ios/BrowserHubPoC.xcodeproj \
+            -scheme BrowserHubPoC \
+            -configuration Public \
+            -destination "generic/platform=iOS" \
+            -archivePath build/BrowserHubPublic.xcarchive \
+            CODE_SIGNING_ALLOWED=NO
+          APP_BINARY="build/BrowserHubPublic.xcarchive/Products/Applications/BrowserHubPoC.app/BrowserHubPoC"
+          test -f "$APP_BINARY"
+          # The public binary must not contain agent-sync code or wording.
+          # grep -a matches raw bytes, so the UTF-8 Japanese wording is covered too.
+          if grep -a -q "AgentSync" "$APP_BINARY"; then
+            echo "ERROR: agent-sync symbols found in the public binary"
+            exit 1
+          fi
+          if grep -a -q "エージェント連携" "$APP_BINARY"; then
+            echo "ERROR: agent-sync wording found in the public binary"
+            exit 1
+          fi
+          echo "Public archive OK; no agent-sync code in the binary."
+          ls build/BrowserHubPublic.xcarchive/Products/Applications/BrowserHubPoC.app

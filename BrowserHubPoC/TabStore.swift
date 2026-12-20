@@ -21,6 +21,28 @@ struct BrowserTab: Identifiable, Codable, Equatable {
     var isDesktopMode: Bool { desktopMode == true }
 }
 
+/// 外部リンク（http/https）で着地したことの通知。
+/// 着地画面に「どのプロファイルで開いたか」を大きく表示するために使う。
+/// 通常のタブ切替では作らない。
+struct LandingNotice: Equatable {
+    var profileID: UUID
+    var tabID: UUID
+    var shownAt: Date
+}
+
+/// 着地バナーの表示判定（純粋関数。テスト対象）。
+enum LandingBanner {
+    static let duration: TimeInterval = 2.5
+
+    static func shouldShow(notice: LandingNotice?, currentTabID: UUID?, now: Date) -> Bool {
+        guard let notice, let currentTabID, notice.tabID == currentTabID else {
+            return false
+        }
+        let elapsed = now.timeIntervalSince(notice.shownAt)
+        return elapsed >= 0 && elapsed < duration
+    }
+}
+
 /// 検証ログ1件（プロファイル切替・タブ操作・外部起動の記録）
 struct SessionLogEntry: Identifiable {
     var id = UUID()
@@ -54,6 +76,8 @@ final class TabStore: ObservableObject {
         }
     }
     @Published var logs: [SessionLogEntry] = []
+    /// 外部リンク着地の通知。BrowserScreenが購読して着地バナーを出す。
+    @Published var landingNotice: LandingNotice?
     /// タブごとのページスナップショット（別プロファイルの状況確認用）
     @Published var snapshots: [UUID: UIImage] = [:]
     /// スナップショットをディスクへ保存するか。既定は保存しない（メモリのみ）。
@@ -222,6 +246,16 @@ final class TabStore: ObservableObject {
         selectedProfileID = tab.profileID
         activeTabID = tab.id
         log("タブ切替: \(tab.displayTitle)")
+    }
+
+    /// 外部リンク（http/https）で開いた着地を記録する。
+    /// 通常のタブ切替（activate）では呼ばない。
+    func noteDeepLinkLanding(profileID: UUID, tabID: UUID, now: Date = Date()) {
+        landingNotice = LandingNotice(profileID: profileID, tabID: tabID, shownAt: now)
+    }
+
+    func clearLandingNotice() {
+        landingNotice = nil
     }
 
     func close(_ tab: BrowserTab) {

@@ -8,6 +8,9 @@ struct BrowserHubPoCApp: App {
     #if !PUBLIC_BUILD
     @StateObject private var agentSyncStore = AgentSyncStore()
     #endif
+    #if PUBLIC_BUILD
+    @StateObject private var purchaseStore = PurchaseStore()
+    #endif
     @StateObject private var boardStore = BoardStore()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -29,6 +32,7 @@ struct BrowserHubPoCApp: App {
                     profileStore: profileStore,
                     tabStore: tabStore,
                     historyStore: tabStore.historyStore,
+                    purchaseStore: purchaseStore,
                     boardStore: boardStore
                 )
                 #endif
@@ -74,10 +78,13 @@ struct BrowserHubPoCApp: App {
             let profileID = profileStore.profile(for: tabStore.selectedProfileID)?.id
                 ?? profileStore.profiles.first?.id
             guard let profileID else { return }
-            tabStore.openOrActivate(
+            if let tab = tabStore.openOrActivate(
                 profileID: profileID,
                 urlString: url.absoluteString
-            )
+            ) {
+                // 着地画面に「どのプロファイルで開いたか」を大きく表示する
+                tabStore.noteDeepLinkLanding(profileID: profileID, tabID: tab.id)
+            }
             return
         }
         store.reload()
