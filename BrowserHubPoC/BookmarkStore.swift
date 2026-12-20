@@ -57,4 +57,14 @@ final class BookmarkStore: ObservableObject {
     func move(from source: IndexSet, to destination: Int) {
         bookmarks.move(fromOffsets: source, toOffset: destination)
     }
+
+    /// タイトルとURLで絞り込む（大文字小文字を区別しない）。空の検索語では全件を返す。
+    nonisolated static func filtered(_ bookmarks: [Bookmark], query: String) -> [Bookmark] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return bookmarks }
+        return bookmarks.filter { bookmark in
+            bookmark.title.localizedCaseInsensitiveContains(trimmed)
+                || bookmark.urlString.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
 }

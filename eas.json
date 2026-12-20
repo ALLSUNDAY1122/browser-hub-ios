@@ -1,1 +1,1 @@
-{"build":{"production":{"config":"ios.yml","ios":{"image":"latest","scheme":"BrowserHubPoC"}}},"cli":{"appVersionSource":"local","version":">= 12.0.0"},"submit":{"production":{"ios":{"appleTeamId":"MN3D2ZM44N","ascAppId":"6848879240"}}}}
+{"build":{"production":{"config":"ios.yml","ios":{"image":"latest","scheme":"BrowserHubPoC"}},"public-test":{"config":"ios-public.yml","ios":{"image":"latest","scheme":"BrowserHubPoC"}}},"cli":{"appVersionSource":"local","version":">= 12.0.0"},"submit":{"production":{"ios":{"appleTeamId":"MN3D2ZM44N","ascAppId":"6848879240"}}}}

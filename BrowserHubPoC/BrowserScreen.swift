@@ -21,6 +21,11 @@ struct BrowserScreen: View {
     @State private var canGoForward = false
     @State private var isLoading = false
     @State private var progress = 0.0
+    @State private var showFindBar = false
+    @State private var findText = ""
+    @State private var findMatchCount: Int?
+    @State private var findCurrentIndex = 0
+    @FocusState private var findFieldFocused: Bool
 
     private var webView: WKWebView {
         tabStore.webView(for: tab, profile: profile)
@@ -28,7 +33,14 @@ struct BrowserScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // どのプロファイルで開いているかを常時示す色の帯
+            Rectangle()
+                .fill(profile.color)
+                .frame(height: 4)
             headerBar
+            if showFindBar {
+                findBar
+            }
             if isLoading {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
@@ -46,6 +58,9 @@ struct BrowserScreen: View {
         }
         .onReceive(webView.publisher(for: \.url)) { url in
             if let url { addressText = url.absoluteString }
+            // ページが変わったら検索結果は古くなるため消す
+            findMatchCount = nil
+            findCurrentIndex = 0
             syncState()
         }
         .onReceive(webView.publisher(for: \.canGoBack)) { canGoBack = $0 }
@@ -95,6 +110,102 @@ struct BrowserScreen: View {
         progress = webView.estimatedProgress
     }
 
+    // MARK: - ページ内検索
+
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            TextField("ページ内を検索", text: $findText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($findFieldFocused)
+                .onSubmit { findNext() }
+                .onChange(of: findText) { _, _ in
+                    performFind(backwards: false, resetIndex: true)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+
+            if let findMatchCount {
+                Text(findMatchCount == 0 ? "見つかりません" : "\(findCurrentIndex) / \(findMatchCount)件")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+
+            Button { findPrevious() } label: {
+                Image(systemName: "chevron.up")
+            }
+            .disabled(findText.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            Button { findNext() } label: {
+                Image(systemName: "chevron.down")
+            }
+            .disabled(findText.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            Button {
+                showFindBar = false
+                findFieldFocused = false
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private func findNext() {
+        if let count = findMatchCount, count > 0 {
+            findCurrentIndex = findCurrentIndex % count + 1
+        }
+        performFind(backwards: false, resetIndex: false)
+    }
+
+    private func findPrevious() {
+        if let count = findMatchCount, count > 0 {
+            findCurrentIndex = findCurrentIndex <= 1 ? count : findCurrentIndex - 1
+        }
+        performFind(backwards: true, resetIndex: false)
+    }
+
+    /// WKWebViewの検索APIで一致箇所へ移動する。
+    /// 検索APIは一致の有無しか返さないため、件数はページ本文から数える。
+    /// 現在位置の表示は、検索APIの折り返しに合わせた近似である。
+    private func performFind(backwards: Bool, resetIndex: Bool) {
+        let query = findText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            findMatchCount = nil
+            findCurrentIndex = 0
+            return
+        }
+        let configuration = WKFindConfiguration()
+        configuration.backwards = backwards
+        configuration.caseSensitive = false
+        configuration.wraps = true
+        webView.find(query, configuration: configuration) { result in
+            if !result.matchFound {
+                findMatchCount = 0
+                findCurrentIndex = 0
+            }
+        }
+        let escaped = query.lowercased()
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
+        webView.evaluateJavaScript(
+            "document.body ? document.body.innerText.toLowerCase().split('\(escaped)').length - 1 : 0"
+        ) { value, _ in
+            if let count = value as? Int {
+                findMatchCount = count
+                if resetIndex {
+                    findCurrentIndex = count > 0 ? 1 : 0
+                }
+            }
+        }
+    }
+
     private var headerBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 4) {
@@ -139,9 +250,20 @@ struct BrowserScreen: View {
             Spacer()
 
             Button {
-                if isLoading { webView.stopLoading() } else { webView.reload() }
+                if isLoading { webView.stopLoading() } else { tabStore.reload(tab) }
             } label: {
                 Image(systemName: isLoading ? "xmark" : "arrow.clockwise")
+            }
+
+            Spacer()
+
+            Button {
+                showFindBar.toggle()
+                if showFindBar {
+                    findFieldFocused = true
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
             }
 
             Spacer()
@@ -153,6 +275,14 @@ struct BrowserScreen: View {
             Spacer()
 
             Menu {
+                Button {
+                    tabStore.setDesktopMode(tab, enabled: !tab.isDesktopMode)
+                } label: {
+                    Label(
+                        "デスクトップ表示",
+                        systemImage: tab.isDesktopMode ? "checkmark.circle.fill" : "desktopcomputer"
+                    )
+                }
                 Section("外部ブラウザで開く") {
                     ForEach(TargetBrowser.allCases) { browser in
                         Button(browser.rawValue) {
@@ -193,7 +323,7 @@ struct BrowserScreen: View {
             }
         }
         .font(.title3)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.bar)
     }

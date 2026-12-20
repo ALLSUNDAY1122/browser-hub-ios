@@ -18,9 +18,11 @@ import Foundation
 
 // MARK: - 秘密情報らしい文字列の検査（鏡へ出す前の最終確認）
 
+#if !PUBLIC_BUILD
 /// 鏡（リポジトリ）へ出す文字列に、秘密情報らしいものが混ざっていないかを調べる。
 /// 検査は補助対策であり、通過が安全性の保証にはならない。
 /// 本当の防御は「出さない項目を既定にすること」（ホストのみ・本文なし）である。
+/// 公開ビルドでは鏡同期自体を外すため、この検査も含めない。
 enum SecretScan {
     private static let patterns: [String] = [
         // メールアドレス
@@ -50,6 +52,7 @@ enum SecretScan {
         containsSecret(text) ? "" : text
     }
 }
+#endif // !PUBLIC_BUILD
 
 /// 共有ボードの書き込みの種類
 enum BoardEntryKind: String, Codable, CaseIterable {
@@ -174,11 +177,14 @@ final class BoardStore: ObservableObject {
         entries.removeAll(where: { $0.id == entry.id })
     }
 
+    #if !PUBLIC_BUILD
     /// 本文を鏡へ出してよいかを切り替える（既定は出さない）。
+    /// 公開ビルドでは鏡同期がないため、この操作自体を含めない。
     func toggleExternalShare(_ entry: BoardEntry) {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
         entries[index].isExternallyShared.toggle()
     }
+    #endif
 
     // MARK: - 永続化（テスト可能な純粋関数）
 
@@ -204,9 +210,12 @@ final class BoardStore: ObservableObject {
     }
 }
 
+#if !PUBLIC_BUILD
 /// 共有ボードをエージェントへ届けるための送信形（board.json）。
 /// 既定はメタデータのみ（本文は出さない）。本文は「外部共有可」にした項目だけ出す。
 /// 件名（本文の1行目）にも秘密情報検査をかける。プロファイル名は表示名で解決し、UUIDは載せない。
+/// 公開ビルドでは鏡同期を外すため、この送信形も含めない
+/// （共有ボード自体はローカルメモとして公開版にも残る）。
 struct BoardSyncPayload: Codable, Equatable {
     struct EntryInfo: Codable, Equatable {
         var id: String
@@ -294,3 +303,4 @@ struct BoardSyncPayload: Codable, Equatable {
         )
     }
 }
+#endif // !PUBLIC_BUILD

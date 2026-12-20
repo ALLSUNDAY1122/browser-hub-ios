@@ -5,20 +5,33 @@ struct BrowserHubPoCApp: App {
     @StateObject private var store = BookmarkStore()
     @StateObject private var profileStore = ProfileStore()
     @StateObject private var tabStore = TabStore()
+    #if !PUBLIC_BUILD
     @StateObject private var agentSyncStore = AgentSyncStore()
+    #endif
     @StateObject private var boardStore = BoardStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             ZStack {
+                #if !PUBLIC_BUILD
                 ContentView(
                     store: store,
                     profileStore: profileStore,
                     tabStore: tabStore,
+                    historyStore: tabStore.historyStore,
                     agentSyncStore: agentSyncStore,
                     boardStore: boardStore
                 )
+                #else
+                ContentView(
+                    store: store,
+                    profileStore: profileStore,
+                    tabStore: tabStore,
+                    historyStore: tabStore.historyStore,
+                    boardStore: boardStore
+                )
+                #endif
                 // Appスイッチャーや画面切り替え時にログイン済みページが見えないよう覆う
                 if scenePhase != .active {
                     coverView
@@ -28,9 +41,11 @@ struct BrowserHubPoCApp: App {
                 handleDeepLink(url)
             }
             .onChange(of: scenePhase) { _, newPhase in
+                #if !PUBLIC_BUILD
                 if newPhase == .active {
                     agentSyncStore.noteAppActive()
                 }
+                #endif
             }
         }
     }

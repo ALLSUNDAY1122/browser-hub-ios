@@ -9,9 +9,16 @@ struct BrowserTab: Identifiable, Codable, Equatable {
     var urlString: String
     var title: String = ""
     var updatedAt: Date = Date()
+    /// デスクトップ表示（デスクトップ版User-Agent）が有効か。
+    /// 旧データ（キーなし）も読めるよう任意項目にする。
+    var desktopMode: Bool? = nil
+    /// 埋め込みHTMLを表示するタブ（審査用デモ）の本文。
+    /// 通常のタブでは nil。旧データ互換のため任意項目にする。
+    var htmlContent: String? = nil
 
     var url: URL? { URLConversion.normalizedURL(from: urlString) }
     var displayTitle: String { title.isEmpty ? urlString : title }
+    var isDesktopMode: Bool { desktopMode == true }
 }
 
 /// 検証ログ1件（プロファイル切替・タブ操作・外部起動の記録）
@@ -68,6 +75,14 @@ final class TabStore: ObservableObject {
     private static let selectedProfileKey = "browserHub.selectedProfileID.v2"
     private static let activeTabKey = "browserHub.activeTabID.v2"
     private static let snapshotPersistenceKey = "browserHub.snapshotPersistence.v1"
+
+    /// 閲覧履歴。ナビゲーション完了時にここへ記録する。
+    let historyStore = HistoryStore()
+
+    /// デスクトップ表示で使うUser-Agent（デスクトップ版Safari相当）。
+    /// 利用者がタブごとに切り替える通常のブラウザ機能として使う。
+    static let desktopUserAgent =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
 
     private var webViews: [UUID: WKWebView] = [:]
     private var coordinators: [UUID: WebViewCoordinator] = [:]
@@ -229,9 +244,61 @@ final class TabStore: ObservableObject {
 
     func updateTab(id: UUID, url: URL?, title: String?) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        if let url { tabs[index].urlString = url.absoluteString }
+        if let url {
+            tabs[index].urlString = url.absoluteString
+            // デモページから通常のページへ移ったら埋め込みHTMLを外す
+            if url.absoluteString != DemoPage.baseURLString {
+                tabs[index].htmlContent = nil
+            }
+        }
         if let title, !title.isEmpty { tabs[index].title = title }
         tabs[index].updatedAt = Date()
+    }
+
+    /// ナビゲーション完了時の履歴記録（WebViewCoordinator から呼ぶ）。
+    func recordHistory(profileID: UUID, url: URL?, title: String?) {
+        guard let url else { return }
+        historyStore.record(profileID: profileID, url: url, title: title)
+    }
+
+    /// 審査用デモページを現在のプロファイルのタブで開く。
+    /// 同じプロファイルにデモタブがあればそれを前面化する。
+    @discardableResult
+    func openDemo(profileID: UUID) -> BrowserTab {
+        if let existing = tabs.first(where: { $0.profileID == profileID && $0.htmlContent != nil }) {
+            selectedProfileID = profileID
+            activeTabID = existing.id
+            return existing
+        }
+        var tab = BrowserTab(profileID: profileID, urlString: DemoPage.baseURLString, title: "分離デモ")
+        tab.htmlContent = DemoPage.html
+        tabs.insert(tab, at: 0)
+        selectedProfileID = profileID
+        activeTabID = tab.id
+        log("分離デモを開いた")
+        return tab
+    }
+
+    /// タブのデスクトップ表示を切り替えて再読み込みする。
+    func setDesktopMode(_ tab: BrowserTab, enabled: Bool) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tabs[index].desktopMode = enabled
+        if let webView = webViews[tab.id] {
+            webView.customUserAgent = enabled ? Self.desktopUserAgent : nil
+        }
+        log("デスクトップ表示\(enabled ? "オン" : "オフ"): \(tabs[index].displayTitle)")
+        reload(tabs[index])
+    }
+
+    /// タブを再読み込みする。埋め込みHTMLのタブはHTMLを読み直す
+    /// （実在しないホストのため通常の再読み込みでは表示できない）。
+    func reload(_ tab: BrowserTab) {
+        guard let webView = webViews[tab.id] else { return }
+        if let html = tab.htmlContent {
+            webView.loadHTMLString(html, baseURL: DemoPage.baseURL)
+        } else {
+            webView.reload()
+        }
     }
 
     // MARK: - WebView
@@ -245,8 +312,9 @@ final class TabStore: ObservableObject {
         configuration.allowsInlineMediaPlayback = true
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
-        // UAはWebKit標準のまま変更しない（2026-12-19決定：標準UA原則。
-        // Safari相当トークンの付加は認証制限の回避と読まれるため採用しない）
+        // UAは既定ではWebKit標準のまま変更しない（2026-12-19決定：標準UA原則。
+        // Safari相当トークンの付加は認証制限の回避と読まれるため採用しない）。
+        // 例外は利用者がタブごとに切り替えるデスクトップ表示のみ。
 
         let coordinator = WebViewCoordinator(tabID: tab.id, profileID: tab.profileID, store: self)
         webView.navigationDelegate = coordinator
@@ -254,7 +322,13 @@ final class TabStore: ObservableObject {
         coordinators[tab.id] = coordinator
         webViews[tab.id] = webView
 
-        if let url = tab.url {
+        if tab.isDesktopMode {
+            webView.customUserAgent = Self.desktopUserAgent
+        }
+        if let html = tab.htmlContent {
+            // 審査用デモ：固定のbaseURLで読み込み、保存先はプロファイルのデータストアになる
+            webView.loadHTMLString(html, baseURL: DemoPage.baseURL)
+        } else if let url = tab.url {
             webView.load(URLRequest(url: url))
         }
         return webView
@@ -296,8 +370,10 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let url = webView.url
         let title = webView.title
         let tabID = self.tabID
+        let profileID = self.profileID
         Task { @MainActor [weak store] in
             store?.updateTab(id: tabID, url: url, title: title)
+            store?.recordHistory(profileID: profileID, url: url, title: title)
             store?.captureSnapshot(for: tabID)
         }
     }

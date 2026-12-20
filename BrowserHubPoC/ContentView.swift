@@ -9,7 +9,10 @@ struct ContentView: View {
     @ObservedObject var store: BookmarkStore
     @ObservedObject var profileStore: ProfileStore
     @ObservedObject var tabStore: TabStore
+    @ObservedObject var historyStore: HistoryStore
+    #if !PUBLIC_BUILD
     @ObservedObject var agentSyncStore: AgentSyncStore
+    #endif
     @ObservedObject var boardStore: BoardStore
     @Environment(\.scenePhase) private var scenePhase
 
@@ -18,7 +21,12 @@ struct ContentView: View {
     @State private var showAddBookmark = false
     @State private var showAddProfile = false
     @State private var showActivity = false
-    @State private var showAgentSync = false
+    @State private var showSyncSettings = false
+    @State private var showHistory = false
+    @State private var showHelp = false
+    @State private var showOnboarding = false
+    @State private var bookmarkSearchText = ""
+    @AppStorage("browserHub.hasSeenOnboarding.v1") private var hasSeenOnboarding = false
     @State private var renamingProfile: BrowserProfile?
     @State private var detailProfile: BrowserProfile?
     @State private var pendingClearProfile: BrowserProfile?
@@ -45,8 +53,12 @@ struct ContentView: View {
                 addProfileSection
                 boardSection
                 bookmarkSection
+                historySection
+                #if !PUBLIC_BUILD
                 agentSyncSection
+                #endif
                 displaySection
+                helpSection
                 logSection
             }
             .navigationTitle("タブとプロファイル")
@@ -72,13 +84,36 @@ struct ContentView: View {
             .sheet(isPresented: $showActivity) {
                 ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
             }
-            .sheet(isPresented: $showAgentSync) {
+            .sheet(isPresented: $showSyncSettings) {
+                #if !PUBLIC_BUILD
                 AgentSyncSettingsView(
                     syncStore: agentSyncStore,
                     profileStore: profileStore,
                     tabStore: tabStore,
                     boardStore: boardStore
                 )
+                #else
+                EmptyView()
+                #endif
+            }
+            .sheet(isPresented: $showHistory) {
+                HistoryView(
+                    historyStore: historyStore,
+                    profileStore: profileStore,
+                    tabStore: tabStore,
+                    initialProfileID: selectedProfile.id
+                )
+            }
+            .sheet(isPresented: $showHelp) {
+                HelpView {
+                    openDemoDelayed()
+                }
+            }
+            .sheet(isPresented: $showOnboarding) {
+                OnboardingView {
+                    hasSeenOnboarding = true
+                    showOnboarding = false
+                }
             }
             .sheet(item: $renamingProfile) { profile in
                 RenameProfileView(profileStore: profileStore, profile: profile)
@@ -112,6 +147,7 @@ struct ContentView: View {
                         pendingClearProfile = nil
                         // 生きているWebViewがCookieを書き戻さないよう、先にタブを閉じる
                         tabStore.closeAllTabs(of: profile.id)
+                        historyStore.deleteAll(for: profile.id)
                         Task {
                             await profileStore.clearData(of: profile)
                             tabStore.log("ログイン状態を消去: \(profile.name)")
@@ -120,7 +156,7 @@ struct ContentView: View {
                 }
                 Button("キャンセル", role: .cancel) { pendingClearProfile = nil }
             } message: {
-                Text("このプロファイルのタブをすべて閉じ、Cookieとログイン状態を消します。プロファイル自体は残ります。元に戻せません。サイト側のログインが即座に無効になるとは限りません（サイトからはログアウトされません）。")
+                Text("このプロファイルのタブをすべて閉じ、Cookie・ログイン状態・閲覧履歴を消します。プロファイル自体は残ります。元に戻せません。サイト側のログインが即座に無効になるとは限りません（サイトからはログアウトされません）。")
             }
             .confirmationDialog(
                 "「\(pendingDeleteProfile?.name ?? "")」を削除しますか？",
@@ -134,6 +170,7 @@ struct ContentView: View {
                     if let profile = pendingDeleteProfile {
                         pendingDeleteProfile = nil
                         tabStore.closeAllTabs(of: profile.id)
+                        historyStore.deleteAll(for: profile.id)
                         Task {
                             await profileStore.delete(profile)
                             if profileStore.profile(for: profile.id) == nil {
@@ -147,7 +184,7 @@ struct ContentView: View {
                 }
                 Button("キャンセル", role: .cancel) { pendingDeleteProfile = nil }
             } message: {
-                Text("タブ\(pendingDeleteProfile.map { tabStore.tabs(for: $0.id).count } ?? 0)件と、このプロファイルのログイン状態をすべて消します。元に戻せません。再ログインが必要になります。")
+                Text("タブ\(pendingDeleteProfile.map { tabStore.tabs(for: $0.id).count } ?? 0)件と、このプロファイルのログイン状態・閲覧履歴をすべて消します。元に戻せません。再ログインが必要になります。")
             }
             .alert(
                 "消去を確認できませんでした",
@@ -184,6 +221,7 @@ struct ContentView: View {
                 if newPhase == .active {
                     store.reload()
                 }
+                #if !PUBLIC_BUILD
                 if newPhase == .background, agentSyncStore.isEnabled {
                     // アプリを離れる時点で最新の状況を送る
                     Task {
@@ -196,19 +234,29 @@ struct ContentView: View {
                         )
                     }
                 }
+                #endif
             }
             .onChange(of: tabStore.tabs) { _, _ in
+                #if !PUBLIC_BUILD
                 scheduleAgentSync()
+                #endif
             }
             .onChange(of: boardStore.entries) { _, _ in
+                #if !PUBLIC_BUILD
                 scheduleAgentSync()
+                #endif
             }
             .onChange(of: tabStore.selectedProfileID) { _, _ in
+                #if !PUBLIC_BUILD
                 scheduleAgentSync()
+                #endif
             }
             .onAppear {
                 if profileStore.profile(for: tabStore.selectedProfileID) == nil {
                     tabStore.selectedProfileID = profileStore.profiles.first?.id
+                }
+                if !hasSeenOnboarding {
+                    showOnboarding = true
                 }
             }
         }
@@ -349,15 +397,34 @@ struct ContentView: View {
             Button("ブックマークを追加") {
                 showAddBookmark = true
             }
+            TextField("タイトル・URLで検索", text: $bookmarkSearchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
             if store.bookmarks.isEmpty {
                 Text("まだ登録がありません")
                     .foregroundStyle(.secondary)
+            } else if bookmarkSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ForEach(store.bookmarks) { bookmark in
+                    bookmarkRow(bookmark)
+                }
+                .onDelete(perform: store.delete)
+                .onMove(perform: store.move)
+            } else {
+                let filtered = BookmarkStore.filtered(store.bookmarks, query: bookmarkSearchText)
+                if filtered.isEmpty {
+                    Text("一致するブックマークがありません")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(filtered) { bookmark in
+                    bookmarkRow(bookmark)
+                        .swipeActions(edge: .trailing) {
+                            Button("削除", role: .destructive) {
+                                store.delete(bookmark)
+                            }
+                        }
+                }
             }
-            ForEach(store.bookmarks) { bookmark in
-                bookmarkRow(bookmark)
-            }
-            .onDelete(perform: store.delete)
-            .onMove(perform: store.move)
         }
     }
 
@@ -420,12 +487,60 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - 履歴
+
+    private var historySection: some View {
+        Section("履歴") {
+            Button {
+                showHistory = true
+            } label: {
+                HStack {
+                    Label("閲覧履歴", systemImage: "clock.arrow.circlepath")
+                    Spacer()
+                    Text("\(historyStore.entries(for: selectedProfile.id).count)件")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text("履歴はプロファイルごとに分かれて記録されます。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - ヘルプ
+
+    private var helpSection: some View {
+        Section("ヘルプ") {
+            Button {
+                showHelp = true
+            } label: {
+                Label("分離の範囲と使い方", systemImage: "questionmark.circle")
+            }
+            Button {
+                openDemoDelayed()
+            } label: {
+                Label("分離デモを開く", systemImage: "person.2")
+            }
+        }
+    }
+
+    /// 審査用デモを現在のプロファイルのタブで開く。
+    /// シート表示中は全画面カバーと競合するため、少し遅らせて開く。
+    private func openDemoDelayed() {
+        let profileID = selectedProfile.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            tabStore.openDemo(profileID: profileID)
+        }
+    }
+
+    #if !PUBLIC_BUILD
     // MARK: - エージェント連携
 
     private var agentSyncSection: some View {
         Section("エージェント連携") {
             Button {
-                showAgentSync = true
+                showSyncSettings = true
             } label: {
                 HStack {
                     Label("全プロファイルの状況をエージェントへ送る", systemImage: "antenna.radiowaves.left.and.right")
@@ -457,6 +572,7 @@ struct ContentView: View {
             boardEntries: boardStore.entries
         )
     }
+    #endif
 
     // MARK: - 共有ボード（全プロファイル共通）
 

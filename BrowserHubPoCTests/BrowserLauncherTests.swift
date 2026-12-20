@@ -152,7 +152,9 @@ final class BrowserLauncherTests: XCTestCase {
     }
 
     // MARK: - エージェント連携の送信内容
+    // 公開ビルド（PUBLIC_BUILD）では連携コード自体が無いため、対象外にする。
 
+    #if !PUBLIC_BUILD
     func testAgentSyncPayloadStripsQueryAndFragment() {
         let hostPath = AgentSyncPayload.sanitizedHostAndPath(
             from: "https://example.com/inbox?token=secret123#section"
@@ -248,6 +250,7 @@ final class BrowserLauncherTests: XCTestCase {
         XCTAssertEqual(AgentSyncStore.isPrivateRepo(from: publicData), false)
         XCTAssertNil(AgentSyncStore.isPrivateRepo(from: Data("not json".utf8)))
     }
+    #endif
 
     // MARK: - 共有ボードと競合しない同期
 
@@ -289,6 +292,7 @@ final class BrowserLauncherTests: XCTestCase {
         XCTAssertEqual(decoded[0].source, "rakumail")
     }
 
+    #if !PUBLIC_BUILD
     func testBoardPathDerivation() {
         XCTAssertEqual(
             AgentSyncStore.boardPath(fromActivityPath: "browser-hub/activity.json"),
@@ -395,6 +399,7 @@ final class BrowserLauncherTests: XCTestCase {
         let long = String(repeating: "あ", count: 80)
         XCTAssertEqual(BoardSyncPayload.subjectText(from: long).count, 60)
     }
+    #endif
 
     func testBoardEntryLegacyJSONDecodesWithoutExternalShareFlag() throws {
         // isExternallyShared が無い旧JSONも読め、既定は false になる

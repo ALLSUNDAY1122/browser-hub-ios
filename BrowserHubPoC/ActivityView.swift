@@ -112,29 +112,47 @@ struct ActivityView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(boardStore.entries) { entry in
-                boardRow(entry)
-                    .swipeActions(edge: .leading) {
-                        Button {
-                            boardStore.toggleExternalShare(entry)
-                        } label: {
-                            Label(
-                                entry.isExternallyShared ? "外部共有をやめる" : "外部共有可にする",
-                                systemImage: entry.isExternallyShared ? "lock" : "lock.open"
-                            )
-                        }
-                        .tint(entry.isExternallyShared ? .gray : .blue)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button("削除", role: .destructive) {
-                            boardStore.delete(entry)
-                        }
-                    }
+                boardRowWithActions(entry)
             }
         } header: {
             Text("共有ボード（全プロファイル共通）")
         } footer: {
+            #if !PUBLIC_BUILD
             Text("書いた内容はこの端末の中に保存され、プロファイルを切り替えても同じものが見えます。エージェント連携を有効にすると、各項目の1行目（件名）と種類・時刻がエージェント側にも写ります。2行目以降は「外部共有可」にした項目だけ写ります（行を右へスワイプで切り替え）。1行目には、エージェントに見せてよい内容だけ書いてください。送信を有効にしていないプロファイルの項目は写りません。")
+            #else
+            Text("書いた内容はこの端末の中に保存され、プロファイルを切り替えても同じものが見えます。")
+            #endif
         }
+    }
+
+    @ViewBuilder
+    private func boardRowWithActions(_ entry: BoardEntry) -> some View {
+        #if !PUBLIC_BUILD
+        boardRow(entry)
+            .swipeActions(edge: .leading) {
+                Button {
+                    boardStore.toggleExternalShare(entry)
+                } label: {
+                    Label(
+                        entry.isExternallyShared ? "外部共有をやめる" : "外部共有可にする",
+                        systemImage: entry.isExternallyShared ? "lock" : "lock.open"
+                    )
+                }
+                .tint(entry.isExternallyShared ? .gray : .blue)
+            }
+            .swipeActions(edge: .trailing) {
+                Button("削除", role: .destructive) {
+                    boardStore.delete(entry)
+                }
+            }
+        #else
+        boardRow(entry)
+            .swipeActions(edge: .trailing) {
+                Button("削除", role: .destructive) {
+                    boardStore.delete(entry)
+                }
+            }
+        #endif
     }
 
     private func boardRow(_ entry: BoardEntry) -> some View {
@@ -162,11 +180,13 @@ struct ActivityView: View {
                 Text(entry.text)
                     .strikethrough(entry.isDone)
                     .foregroundStyle(entry.isDone ? .secondary : .primary)
+                #if !PUBLIC_BUILD
                 if entry.isExternallyShared {
                     Text("外部共有可（本文もエージェントへ送ります）")
                         .font(.caption2)
                         .foregroundStyle(.blue)
                 }
+                #endif
             }
         }
     }

@@ -1,3 +1,7 @@
+// 公開ビルド（PUBLIC_BUILD）ではエージェント連携をコンパイル時に外す。
+// 隠し機能条項（2.5.19）対策：公開版に連携機能のコード自体を含めない。
+#if !PUBLIC_BUILD
+
 import Foundation
 import Security
 import SwiftUI
@@ -757,3 +761,5 @@ struct AgentSyncSettingsView: View {
         }
     }
 }
+
+#endif // !PUBLIC_BUILD
