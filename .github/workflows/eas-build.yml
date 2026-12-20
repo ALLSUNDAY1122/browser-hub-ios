@@ -27,4 +27,10 @@ jobs:
       - name: EAS build + submit to TestFlight
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: eas build --platform ios --profile production --non-interactive --auto-submit
+        run: |
+          PROFILE=$(jq -r '.profile // "production"' release/eas-command.json)
+          if [ "$PROFILE" = "production" ]; then
+            eas build --platform ios --profile production --non-interactive --auto-submit
+          else
+            eas build --platform ios --profile "$PROFILE" --non-interactive
+          fi
