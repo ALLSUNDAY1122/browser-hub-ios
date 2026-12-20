@@ -1,0 +1,42 @@
+# EAS custom build for Browser Hub (native Swift, XcodeGen project).
+# Mirrors the Codemagic poc-test + testflight workflows:
+# unit tests first, then signed archive + artifact upload.
+# Build number is set explicitly (configure_ios_version) to continue
+# the TestFlight sequence started on Codemagic (Build 6 -> 7).
+build:
+  name: Browser Hub iOS (tests + TestFlight)
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - run:
+        name: Generate Xcode project
+        command: |
+          set -e
+          brew install xcodegen
+          python3 scripts/make_icon.py
+          xcodegen generate --spec project.yml --project ios
+          ls ios
+    - run:
+        name: Run unit tests
+        command: |
+          set -e
+          SIM_ID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "Using simulator: $SIM_ID"
+          test -n "$SIM_ID"
+          xcodebuild test \
+            -project ios/BrowserHubPoC.xcodeproj \
+            -scheme BrowserHubPoC \
+            -destination "platform=iOS Simulator,id=$SIM_ID"
+    - eas/resolve_build_config
+    - eas/resolve_apple_team_id_from_credentials:
+        id: resolve_apple_team_id_from_credentials
+    - eas/configure_ios_credentials
+    - eas/configure_ios_version:
+        inputs:
+          build_number: "7"
+          app_version: "1.0.0"
+    - eas/generate_gymfile_from_template:
+        inputs:
+          credentials: ${ eas.job.secrets.buildCredentials }
+    - eas/run_fastlane
+    - eas/find_and_upload_build_artifacts
