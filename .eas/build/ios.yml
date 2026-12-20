@@ -16,14 +16,15 @@ build:
           python3 scripts/make_icon.py
           mkdir -p ios
           xcodegen generate --spec project.yml --project ios
-          # XcodeGen copies CODE_SIGN_ENTITLEMENTS paths verbatim; the project
-          # now lives in ios/, so point them one level up.
+          # XcodeGen copies path build settings (entitlements, Info.plist)
+          # verbatim; the project now lives in ios/, so point them one level up.
           sed -i '' \
-            -e 's|BrowserHubPoC/BrowserHubPoC.entitlements|../BrowserHubPoC/BrowserHubPoC.entitlements|g' \
-            -e 's|BrowserHubShare/BrowserHubShare.entitlements|../BrowserHubShare/BrowserHubShare.entitlements|g' \
-            -e 's|BrowserHubWidget/BrowserHubWidget.entitlements|../BrowserHubWidget/BrowserHubWidget.entitlements|g' \
+            -e 's|CODE_SIGN_ENTITLEMENTS = BrowserHub|CODE_SIGN_ENTITLEMENTS = ../BrowserHub|g' \
+            -e 's|CODE_SIGN_ENTITLEMENTS = "BrowserHub|CODE_SIGN_ENTITLEMENTS = "../BrowserHub|g' \
+            -e 's|INFOPLIST_FILE = BrowserHub|INFOPLIST_FILE = ../BrowserHub|g' \
+            -e 's|INFOPLIST_FILE = "BrowserHub|INFOPLIST_FILE = "../BrowserHub|g' \
             ios/BrowserHubPoC.xcodeproj/project.pbxproj
-          grep -o 'CODE_SIGN_ENTITLEMENTS = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort -u
+          grep -oE '(CODE_SIGN_ENTITLEMENTS|INFOPLIST_FILE) = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort -u
           ls ios
     - run:
         name: Run unit tests
