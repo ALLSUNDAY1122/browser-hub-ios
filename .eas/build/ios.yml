@@ -16,6 +16,14 @@ build:
           python3 scripts/make_icon.py
           mkdir -p ios
           xcodegen generate --spec project.yml --project ios
+          # XcodeGen copies CODE_SIGN_ENTITLEMENTS paths verbatim; the project
+          # now lives in ios/, so point them one level up.
+          sed -i '' \
+            -e 's|BrowserHubPoC/BrowserHubPoC.entitlements|../BrowserHubPoC/BrowserHubPoC.entitlements|g' \
+            -e 's|BrowserHubShare/BrowserHubShare.entitlements|../BrowserHubShare/BrowserHubShare.entitlements|g' \
+            -e 's|BrowserHubWidget/BrowserHubWidget.entitlements|../BrowserHubWidget/BrowserHubWidget.entitlements|g' \
+            ios/BrowserHubPoC.xcodeproj/project.pbxproj
+          grep -o 'CODE_SIGN_ENTITLEMENTS = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort -u
           ls ios
     - run:
         name: Run unit tests
