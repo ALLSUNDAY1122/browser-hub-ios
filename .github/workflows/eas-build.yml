@@ -1,0 +1,28 @@
+# EAS build + TestFlight submit for Browser Hub.
+# Trigger: push to release/eas-command.json (same pattern as pitari-resize),
+# or manual workflow_dispatch. Requires repository secret EXPO_TOKEN.
+# The iOS build itself runs on EAS (custom build .eas/build/ios.yml);
+# this job only starts it and waits for the result.
+name: EAS Build (Browser Hub)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - release/eas-command.json
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install EAS CLI
+        run: npm install --global eas-cli@latest
+      - name: EAS build + submit to TestFlight
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas build --platform ios --profile production --non-interactive --auto-submit
