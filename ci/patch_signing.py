@@ -78,10 +78,13 @@ def set_setting(block: str, key: str, value: str) -> str:
     return block + f"\n{indent}{key} = {value};"
 
 
-def patch_pbxproj(path: Path, profiles: dict) -> None:
+def patch_pbxproj(path: Path, profiles: dict, variant: str) -> None:
     text = path.read_text()
     changed = []
-    extensions = extension_ids(profiles)
+    # Internal: EAS assigns the main target's profile, so only the
+    # extensions need patching. Public: EAS only knows the internal
+    # bundle ID, so the main target's Public blocks need patching too.
+    targets = list(profiles) if variant == "public" else extension_ids(profiles)
 
     def block_bundle_id(block: str):
         # Match the exact PRODUCT_BUNDLE_IDENTIFIER line so that
@@ -92,20 +95,22 @@ def patch_pbxproj(path: Path, profiles: dict) -> None:
     def repl(match: re.Match) -> str:
         block = match.group(1)
         bundle_id = block_bundle_id(block)
-        if bundle_id in extensions:
+        if bundle_id in targets:
             name, _uuid = profiles[bundle_id]
             block = set_setting(block, "CODE_SIGN_STYLE", "Manual")
             block = set_setting(block, "CODE_SIGN_IDENTITY", '"Apple Distribution"')
             block = set_setting(
                 block, "PROVISIONING_PROFILE_SPECIFIER", f'"{name}"'
             )
+            if variant == "public":
+                block = set_setting(block, "DEVELOPMENT_TEAM", "MN3D2ZM44N")
             changed.append(bundle_id)
         return "buildSettings = {" + block + "};"
 
     text = re.sub(r"buildSettings = \{([^}]*)\};", repl, text, flags=re.DOTALL)
     path.write_text(text)
     print(f"patched pbxproj build settings for: {sorted(set(changed))}")
-    missing = [b for b in extensions if b not in changed]
+    missing = [b for b in targets if b not in changed]
     if missing:
         print(f"ERROR: no build settings block found for {missing}")
         sys.exit(1)
@@ -139,7 +144,7 @@ def main() -> None:
     parser.add_argument("--variant", choices=["internal", "public"], default="internal")
     args = parser.parse_args()
     profiles = load_profiles(args.variant)
-    patch_pbxproj(Path("ios/BrowserHubPoC.xcodeproj/project.pbxproj"), profiles)
+    patch_pbxproj(Path("ios/BrowserHubPoC.xcodeproj/project.pbxproj"), profiles, args.variant)
     patch_gymfile(profiles)
 
 
