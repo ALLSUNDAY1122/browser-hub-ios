@@ -113,3 +113,16 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.allsunday1122.browserhubpoc.tests
         GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  BrowserHubPoC:
+    build:
+      targets:
+        BrowserHubPoC: all
+    test:
+      targets:
+        - BrowserHubPoCTests
+    run:
+      config: Debug
+    archive:
+      config: Release
