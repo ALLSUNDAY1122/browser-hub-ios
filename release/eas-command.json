@@ -1,1 +1,1 @@
-{"note":"Compile-check the PUBLIC_BUILD variant (tests + Public archive, no submit). Set profile to production for TestFlight delivery.","profile":"public-test","request_id":"browserhub-publicprep-20261220-1"}
+{"note": "Compile-check the PUBLIC_BUILD variant (tests + Public archive, no submit). Set profile to production for TestFlight delivery.", "profile": "public-test", "request_id": "browserhub-publicprep-20261220-2"}
