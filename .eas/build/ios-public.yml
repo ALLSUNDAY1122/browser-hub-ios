@@ -77,18 +77,24 @@ build:
           import re, sys
           path = sys.argv[1]
           text = open(path).read()
-          if re.search(r'configuration:\s*"[^"]*"', text):
+          # Gymfile may use method-call form configuration("Release") or
+          # hash form configuration: "Release". Force Public either way;
+          # if neither is present, append the method call (Gymfile is a
+          # Ruby DSL where a later call overrides the scheme default).
+          if re.search(r'configuration\(\s*"[^"]*"\s*\)', text):
+              text = re.sub(
+                  r'configuration\(\s*"[^"]*"\s*\)', 'configuration("Public")', text, count=1
+              )
+          elif re.search(r'configuration:\s*"[^"]*"', text):
               text = re.sub(
                   r'configuration:\s*"[^"]*"', 'configuration: "Public"', text, count=1
               )
           else:
-              text = text.replace(
-                  'scheme: "BrowserHubPoC"',
-                  'scheme: "BrowserHubPoC",\n  configuration: "Public"',
-                  1,
-              )
+              text = text.rstrip() + '\nconfiguration("Public")\n'
           open(path, "w").write(text)
-          print(open(path).read())
+          result = open(path).read()
+          print(result)
+          assert "Public" in result, "Gymfile configuration was not set to Public"
           PY
           # Install the public provisioning profiles listed in the manifest.
           python3 - <<'PY'
