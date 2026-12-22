@@ -52,7 +52,7 @@ struct BrowserHubPoCApp: App {
                 Image(systemName: "safari")
                     .font(.system(size: 44))
                     .foregroundStyle(.secondary)
-                Text("Browser Hub")
+                Text("マルチアカウント")
                     .font(.headline)
                     .foregroundStyle(.secondary)
             }

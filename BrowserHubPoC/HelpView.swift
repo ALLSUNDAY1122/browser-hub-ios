@@ -85,7 +85,7 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Browser Hubへようこそ")
+            Text("マルチアカウントへようこそ")
                 .font(.title2.weight(.bold))
 
             onboardingPoint(

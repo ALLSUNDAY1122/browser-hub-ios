@@ -35,7 +35,7 @@ struct BrowserHubWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Browser Hub")
+            Text("マルチアカウント")
                 .font(.headline)
             if entry.bookmarks.isEmpty {
                 Text("ブックマークがありません")
@@ -82,7 +82,7 @@ struct BrowserHubWidget: Widget {
             BrowserHubWidgetView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Browser Hub")
+        .configurationDisplayName("マルチアカウント")
         .description("ブックマークをタップしてプロファイルのタブで開きます")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

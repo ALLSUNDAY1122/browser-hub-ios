@@ -25,12 +25,12 @@ settings:
     # App Group ID は Info.plist の BrowserHubAppGroupID 経由でコードへ渡す。
     # 公開版（Public構成）では公開用Bundle ID系統のグループへ切り替える。
     BROWSERHUB_APP_GROUP_ID: group.jp.allsunday1122.browserhubpoc
-    BROWSERHUB_DISPLAY_NAME: Browser Hub PoC
+    BROWSERHUB_DISPLAY_NAME: マルチアカウント
   configs:
     Public:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PUBLIC_BUILD"
       BROWSERHUB_APP_GROUP_ID: group.jp.allsunday1122.browserhub
-      BROWSERHUB_DISPLAY_NAME: Browser Hub
+      BROWSERHUB_DISPLAY_NAME: マルチアカウント
 targets:
   BrowserHubPoC:
     type: application
@@ -90,7 +90,7 @@ targets:
     info:
       path: BrowserHubShare/Info.plist
       properties:
-        CFBundleDisplayName: Browser Hubへ保存
+        CFBundleDisplayName: マルチアカウントへ保存
         BrowserHubAppGroupID: $(BROWSERHUB_APP_GROUP_ID)
         NSExtension:
           NSExtensionAttributes:
@@ -119,7 +119,7 @@ targets:
     info:
       path: BrowserHubWidget/Info.plist
       properties:
-        CFBundleDisplayName: Browser Hub
+        CFBundleDisplayName: マルチアカウント
         BrowserHubAppGroupID: $(BROWSERHUB_APP_GROUP_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

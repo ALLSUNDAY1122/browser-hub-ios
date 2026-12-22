@@ -147,7 +147,7 @@ struct ShareFormView: View {
                     TextField("フォルダ", text: $folder)
                 }
             }
-            .navigationTitle("Browser Hubへ保存")
+            .navigationTitle("マルチアカウントへ保存")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル") { onCancel() }
