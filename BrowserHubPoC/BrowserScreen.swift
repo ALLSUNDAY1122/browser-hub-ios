@@ -482,13 +482,14 @@ struct TabSwitcherView: View {
                             Label("\(profile.name)で新規タブ", systemImage: "plus")
                         }
                     } header: {
+                        let profileTabs = tabStore.tabs(for: profile.id)
                         HStack(spacing: 5) {
                             Circle().fill(profile.color).frame(width: 10, height: 10)
                             Text(profile.name)
                             Spacer()
-                            if !tabs.isEmpty {
+                            if !profileTabs.isEmpty {
                                 Button("すべて閉じる", role: .destructive) {
-                                    let closesCurrent = tabs.contains { $0.id == currentTabID }
+                                    let closesCurrent = profileTabs.contains { $0.id == currentTabID }
                                     tabStore.closeAllTabs(of: profile.id)
                                     if closesCurrent {
                                         onHome()
