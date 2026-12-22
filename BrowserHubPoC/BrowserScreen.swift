@@ -8,7 +8,6 @@ struct BrowserScreen: View {
     @ObservedObject var tabStore: TabStore
     @ObservedObject var bookmarkStore: BookmarkStore
     @ObservedObject var profileStore: ProfileStore
-    @ObservedObject var boardStore: BoardStore
     let tab: BrowserTab
     let profile: BrowserProfile
     var onClose: () -> Void
@@ -16,7 +15,6 @@ struct BrowserScreen: View {
     @State private var addressText = ""
     @State private var showSaveBookmark = false
     @State private var showTabSwitcher = false
-    @State private var showActivity = false
     @State private var canGoBack = false
     @State private var canGoForward = false
     @State private var isLoading = false
@@ -114,9 +112,6 @@ struct BrowserScreen: View {
                     onClose()
                 }
             )
-        }
-        .sheet(isPresented: $showActivity) {
-            ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
         }
     }
 
@@ -354,12 +349,6 @@ struct BrowserScreen: View {
 
             Spacer()
 
-            Button { showActivity = true } label: {
-                Image(systemName: "eye")
-            }
-
-            Spacer()
-
             Button { showTabSwitcher = true } label: {
                 Image(systemName: "square.on.square")
             }
@@ -451,7 +440,7 @@ struct TabSwitcherView: View {
                                             .font(.footnote)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
-                                        Text(ActivitySummary.relativeTimeText(from: tab.updatedAt, to: Date()))
+                                        Text(RelativeTime.text(from: tab.updatedAt, to: Date()))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }

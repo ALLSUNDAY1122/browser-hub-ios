@@ -10,9 +10,8 @@ options:
   bundleIdPrefix: jp.allsunday1122
   deploymentTarget:
     iOS: "17.0"
-# Public は公開版用の構成。PUBLIC_BUILD を定義し、エージェント連携
-# （AgentSync と共有ボードの鏡同期）をコンパイル時に外す。
-# Debug / Release（内部用）の挙動は変えない。
+# Public は公開版用の構成。PUBLIC_BUILD を定義し、公開用Bundle IDと
+# 課金ゲートを有効にする。Debug / Release（内部用）は課金なし。
 configs:
   Debug: debug
   Release: release

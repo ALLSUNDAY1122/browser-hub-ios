@@ -1,8 +1,8 @@
 # EAS custom build for the Browser Hub PUBLIC release.
-# Builds the Public configuration (PUBLIC_BUILD: agent-sync code excluded
-# at compile time, public bundle IDs jp.allsunday1122.browserhub*,
-# public App Group group.jp.allsunday1122.browserhub) with signing,
-# verifies the shipped binary contains no agent-sync code, and uploads
+# Builds the Public configuration (PUBLIC_BUILD, public bundle IDs
+# jp.allsunday1122.browserhub*, public App Group
+# group.jp.allsunday1122.browserhub) with signing, verifies the shipped
+# binary contains none of the features deleted on 2026-12-22, and uploads
 # the artifact. Submission uses the eas.json "public" submit profile
 # (ascAppId is a placeholder until the public ASC app exists).
 #
@@ -56,7 +56,7 @@ build:
     - eas/configure_ios_credentials
     - eas/configure_ios_version:
         inputs:
-          build_number: "1"
+          build_number: "2"
           app_version: "1.0.0"
     - eas/generate_gymfile_from_template:
         inputs:
@@ -120,7 +120,7 @@ build:
           grep -oE '(CODE_SIGN_STYLE|PROVISIONING_PROFILE_SPECIFIER) = [^;]*' ios/BrowserHubPoC.xcodeproj/project.pbxproj | sort | uniq -c
     - eas/run_fastlane
     - run:
-        name: Verify public binary contains no agent-sync code
+        name: Verify public binary contains no deleted features
         command: |
           set -e
           IPA=$(find . -name '*.ipa' -not -path './node_modules/*' | head -1)
@@ -139,7 +139,13 @@ build:
             echo "ERROR: agent-sync wording found in the public binary"
             exit 1
           fi
+          for WORD in "全プロファイルの状況" "共有ボード" "タブの画面画像を保存する" "ActivityView" "BoardStore"; do
+            if grep -a -q "$WORD" "$APP_BINARY"; then
+              echo "ERROR: deleted feature wording found in the public binary: $WORD"
+              exit 1
+            fi
+          done
           # The public binary must carry the public product ID (paywall).
           grep -a -q "jp.allsunday1122.browserhub.profiles.unlock" "$APP_BINARY"
-          echo "Public binary OK; no agent-sync code, paywall product present."
+          echo "Public binary OK; no deleted features, paywall product present."
     - eas/find_and_upload_build_artifacts

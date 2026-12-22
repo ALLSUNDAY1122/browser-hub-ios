@@ -1,6 +1,6 @@
 # EAS custom build for the Browser Hub PUBLIC configuration.
-# Purpose: verify that the Public build configuration (PUBLIC_BUILD,
-# agent-sync code excluded at compile time) archives cleanly.
+# Purpose: verify that the Public build configuration (PUBLIC_BUILD)
+# archives cleanly.
 # No signing and no TestFlight submission: compile/link verification only.
 build:
   name: Browser Hub iOS (public configuration check)
@@ -61,5 +61,11 @@ build:
             echo "ERROR: agent-sync wording found in the public binary"
             exit 1
           fi
-          echo "Public archive OK; no agent-sync code in the binary."
+          for WORD in "全プロファイルの状況" "共有ボード" "タブの画面画像を保存する" "ActivityView" "BoardStore"; do
+            if grep -a -q "$WORD" "$APP_BINARY"; then
+              echo "ERROR: deleted feature wording found in the public binary: $WORD"
+              exit 1
+            fi
+          done
+          echo "Public archive OK; no deleted features in the binary."
           ls build/BrowserHubPublic.xcarchive/Products/Applications/BrowserHubPoC.app

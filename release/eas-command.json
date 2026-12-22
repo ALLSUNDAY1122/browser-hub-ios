@@ -1,1 +1,1 @@
-{"request_id": "browserhub-public-20261220-5", "profile": "public", "note": "Public release candidate build (PUBLIC_BUILD, signed, submit to Browser Hub ASC 6849755235)."}
+{"request_id": "browserhub-internal-20261222-9", "profile": "production", "note": "Internal Build 9 after deleting activity screen, agent sync, shared board, snapshot persistence (2026-12-22)."}

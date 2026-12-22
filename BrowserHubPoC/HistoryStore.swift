@@ -202,7 +202,7 @@ struct HistoryView: View {
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                Text(ActivitySummary.relativeTimeText(from: entry.visitedAt, to: Date()))
+                                Text(RelativeTime.text(from: entry.visitedAt, to: Date()))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

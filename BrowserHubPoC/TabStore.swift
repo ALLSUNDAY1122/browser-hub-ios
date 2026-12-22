@@ -78,27 +78,13 @@ final class TabStore: ObservableObject {
     @Published var logs: [SessionLogEntry] = []
     /// 外部リンク着地の通知。BrowserScreenが購読して着地バナーを出す。
     @Published var landingNotice: LandingNotice?
-    /// タブごとのページスナップショット（別プロファイルの状況確認用）
+    /// タブ一覧のサムネイル用ページ画像。メモリだけに置き、保存しない
+    /// （アプリを閉じると消える）。
     @Published var snapshots: [UUID: UIImage] = [:]
-    /// スナップショットをディスクへ保存するか。既定は保存しない（メモリのみ）。
-    /// ログイン済みページの画像が端末に残るため、必要なときだけ有効にする。
-    @Published var snapshotPersistenceEnabled: Bool {
-        didSet {
-            UserDefaults.standard.set(snapshotPersistenceEnabled, forKey: Self.snapshotPersistenceKey)
-            if snapshotPersistenceEnabled {
-                for (tabID, image) in snapshots {
-                    persistSnapshot(image, for: tabID)
-                }
-            } else {
-                removeAllPersistedSnapshots()
-            }
-        }
-    }
 
     private static let tabsKey = "browserHub.tabs.v2"
     private static let selectedProfileKey = "browserHub.selectedProfileID.v2"
     private static let activeTabKey = "browserHub.activeTabID.v2"
-    private static let snapshotPersistenceKey = "browserHub.snapshotPersistence.v1"
 
     /// 閲覧履歴。ナビゲーション完了時にここへ記録する。
     let historyStore = HistoryStore()
@@ -119,32 +105,9 @@ final class TabStore: ObservableObject {
         if let raw = UserDefaults.standard.string(forKey: Self.activeTabKey) {
             activeTabID = UUID(uuidString: raw)
         }
-        snapshotPersistenceEnabled = UserDefaults.standard.bool(forKey: Self.snapshotPersistenceKey)
-        if snapshotPersistenceEnabled {
-            loadSnapshots()
-        } else {
-            // 保存しない設定では、過去に保存された画像も残さない
-            removeAllPersistedSnapshots()
-        }
     }
 
-    // MARK: - スナップショット（別プロファイルの状況確認用）
-
-    private static var snapshotDirectory: URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: BrowserHubShared.appGroupID)?
-            .appendingPathComponent("tab-snapshots", isDirectory: true)
-    }
-
-    private func loadSnapshots() {
-        guard let directory = Self.snapshotDirectory else { return }
-        for tab in tabs {
-            let file = directory.appendingPathComponent("\(tab.id.uuidString).jpg")
-            if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
-                snapshots[tab.id] = image
-            }
-        }
-    }
+    // MARK: - タブのサムネイル（メモリのみ）
 
     func captureSnapshot(for tabID: UUID) {
         guard let webView = webViews[tabID] else { return }
@@ -154,45 +117,12 @@ final class TabStore: ObservableObject {
             guard let self, let image else { return }
             Task { @MainActor in
                 self.snapshots[tabID] = image
-                self.persistSnapshot(image, for: tabID)
             }
         }
     }
 
-    func captureAllSnapshots() {
-        for tabID in webViews.keys {
-            captureSnapshot(for: tabID)
-        }
-    }
-
-    private func persistSnapshot(_ image: UIImage, for tabID: UUID) {
-        guard snapshotPersistenceEnabled,
-              let directory = Self.snapshotDirectory,
-              let data = image.jpegData(compressionQuality: 0.6) else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // ログイン済みページの画像が残るため、バックアップ対象から外す
-        var directoryURL = directory
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? directoryURL.setResourceValues(values)
-        // 端末ロック中は読めない保護付きで書く
-        try? data.write(
-            to: directory.appendingPathComponent("\(tabID.uuidString).jpg"),
-            options: [.atomic, .completeFileProtection]
-        )
-    }
-
     private func removeSnapshot(for tabID: UUID) {
         snapshots[tabID] = nil
-        guard let directory = Self.snapshotDirectory else { return }
-        try? FileManager.default.removeItem(
-            at: directory.appendingPathComponent("\(tabID.uuidString).jpg")
-        )
-    }
-
-    private func removeAllPersistedSnapshots() {
-        guard let directory = Self.snapshotDirectory else { return }
-        try? FileManager.default.removeItem(at: directory)
     }
 
     // MARK: - 永続化（テスト可能な純粋関数）
@@ -484,44 +414,15 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-// MARK: - 全プロファイルの状況サマリー（共有・確認用）
+// MARK: - 相対時刻の表示
 
-/// 全プロファイルのタブ状況をテキストにまとめる純粋関数群。
-/// 別プロファイルで何をしているかを一目で確認し、そのまま共有できるようにする。
-enum ActivitySummary {
+enum RelativeTime {
 
-    static func relativeTimeText(from date: Date, to now: Date) -> String {
+    static func text(from date: Date, to now: Date) -> String {
         let seconds = Int(now.timeIntervalSince(date))
         if seconds < 60 { return "たった今" }
         if seconds < 3600 { return "\(seconds / 60)分前" }
         if seconds < 86400 { return "\(seconds / 3600)時間前" }
         return "\(seconds / 86400)日前"
-    }
-
-    static func text(
-        profiles: [BrowserProfile],
-        tabs: [BrowserTab],
-        activeTabID: UUID?,
-        now: Date = Date()
-    ) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        var lines: [String] = ["Browser Hub 全プロファイルの状況（\(formatter.string(from: now))）"]
-        for profile in profiles {
-            let profileTabs = tabs
-                .filter { $0.profileID == profile.id }
-                .sorted { $0.updatedAt > $1.updatedAt }
-            lines.append("")
-            lines.append("■ \(profile.name)（タブ\(profileTabs.count)件）")
-            if profileTabs.isEmpty {
-                lines.append("  タブがありません")
-            }
-            for tab in profileTabs {
-                let marker = tab.id == activeTabID ? "【表示中】" : ""
-                let host = tab.url?.host ?? tab.urlString
-                lines.append("  \(marker)\(tab.displayTitle) — \(host)（\(relativeTimeText(from: tab.updatedAt, to: now))）")
-            }
-        }
-        return lines.joined(separator: "\n")
     }
 }

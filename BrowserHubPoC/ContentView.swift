@@ -4,19 +4,15 @@ import SwiftUI
 /// 2026-12-19 浩平の指示で、利用頻度の高い「タブとプロファイル」画面
 /// （プロファイルごとにタブ一覧が見える画面）をホームにした。
 /// ブラウザ画面の「ホームに戻る」でもこの画面へ戻る。
-/// 共有ボード・ブックマーク・連携設定・ログは下部に残す。
+/// ブックマーク・履歴・ログは下部に残す。
 struct ContentView: View {
     @ObservedObject var store: BookmarkStore
     @ObservedObject var profileStore: ProfileStore
     @ObservedObject var tabStore: TabStore
     @ObservedObject var historyStore: HistoryStore
-    #if !PUBLIC_BUILD
-    @ObservedObject var agentSyncStore: AgentSyncStore
-    #endif
     #if PUBLIC_BUILD
     @ObservedObject var purchaseStore: PurchaseStore
     #endif
-    @ObservedObject var boardStore: BoardStore
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var newTabProfile: BrowserProfile?
@@ -24,8 +20,6 @@ struct ContentView: View {
     @State private var showAddBookmark = false
     @State private var showAddProfile = false
     @State private var showPaywall = false
-    @State private var showActivity = false
-    @State private var showSyncSettings = false
     @State private var showHistory = false
     @State private var showHelp = false
     @State private var showOnboarding = false
@@ -55,25 +49,16 @@ struct ContentView: View {
             List {
                 overviewSections
                 addProfileSection
-                boardSection
                 bookmarkSection
                 historySection
-                #if !PUBLIC_BUILD
-                agentSyncSection
+                #if PUBLIC_BUILD
+                purchaseSection
                 #endif
-                displaySection
                 helpSection
                 logSection
             }
             .navigationTitle("タブとプロファイル")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showActivity = true
-                    } label: {
-                        Label("全プロファイルの状況", systemImage: "eye")
-                    }
-                }
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
             .sheet(item: $newTabProfile) { profile in
@@ -88,21 +73,6 @@ struct ContentView: View {
             .sheet(isPresented: $showPaywall) {
                 #if PUBLIC_BUILD
                 PaywallView(purchaseStore: purchaseStore)
-                #else
-                EmptyView()
-                #endif
-            }
-            .sheet(isPresented: $showActivity) {
-                ActivityView(tabStore: tabStore, profileStore: profileStore, boardStore: boardStore)
-            }
-            .sheet(isPresented: $showSyncSettings) {
-                #if !PUBLIC_BUILD
-                AgentSyncSettingsView(
-                    syncStore: agentSyncStore,
-                    profileStore: profileStore,
-                    tabStore: tabStore,
-                    boardStore: boardStore
-                )
                 #else
                 EmptyView()
                 #endif
@@ -215,7 +185,6 @@ struct ContentView: View {
                         tabStore: tabStore,
                         bookmarkStore: store,
                         profileStore: profileStore,
-                        boardStore: boardStore,
                         tab: tab,
                         profile: profile
                     ) {
@@ -232,35 +201,6 @@ struct ContentView: View {
                 if newPhase == .active {
                     store.reload()
                 }
-                #if !PUBLIC_BUILD
-                if newPhase == .background, agentSyncStore.isEnabled {
-                    // アプリを離れる時点で最新の状況を送る
-                    Task {
-                        await agentSyncStore.sync(
-                            profiles: profileStore.profiles,
-                            tabs: tabStore.tabs,
-                            selectedProfileID: tabStore.selectedProfileID,
-                            activeTabID: tabStore.activeTabID,
-                            boardEntries: boardStore.entries
-                        )
-                    }
-                }
-                #endif
-            }
-            .onChange(of: tabStore.tabs) { _, _ in
-                #if !PUBLIC_BUILD
-                scheduleAgentSync()
-                #endif
-            }
-            .onChange(of: boardStore.entries) { _, _ in
-                #if !PUBLIC_BUILD
-                scheduleAgentSync()
-                #endif
-            }
-            .onChange(of: tabStore.selectedProfileID) { _, _ in
-                #if !PUBLIC_BUILD
-                scheduleAgentSync()
-                #endif
             }
             .onAppear {
                 if profileStore.profile(for: tabStore.selectedProfileID) == nil {
@@ -356,7 +296,7 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(ActivitySummary.relativeTimeText(from: tab.updatedAt, to: Date()))
+                Text(RelativeTime.text(from: tab.updatedAt, to: Date()))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -574,83 +514,11 @@ struct ContentView: View {
         }
     }
 
-    #if !PUBLIC_BUILD
-    // MARK: - エージェント連携
+    #if PUBLIC_BUILD
+    // MARK: - 課金
 
-    private var agentSyncSection: some View {
-        Section("エージェント連携") {
-            Button {
-                showSyncSettings = true
-            } label: {
-                HStack {
-                    Label("全プロファイルの状況をエージェントへ送る", systemImage: "antenna.radiowaves.left.and.right")
-                    Spacer()
-                    Text(agentSyncStore.isEnabled && agentSyncStore.isConfigured ? "有効" : "未設定")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let lastSyncAt = agentSyncStore.lastSyncAt {
-                Text("最終送信: \(lastSyncAt.formatted(date: .abbreviated, time: .standard))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if let lastError = agentSyncStore.lastError {
-                Text(lastError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
-        }
-    }
-
-    private func scheduleAgentSync() {
-        agentSyncStore.scheduleSync(
-            profiles: profileStore.profiles,
-            tabs: tabStore.tabs,
-            selectedProfileID: tabStore.selectedProfileID,
-            activeTabID: tabStore.activeTabID,
-            boardEntries: boardStore.entries
-        )
-    }
-    #endif
-
-    // MARK: - 共有ボード（全プロファイル共通）
-
-    private var boardSection: some View {
-        Section("共有ボード（全プロファイル共通）") {
-            if boardStore.openEntries.isEmpty {
-                Text("未完了の書き込みはありません。メモ・状況・指示を書くと、どのプロファイルからも同じものが見えます。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(boardStore.openEntries.prefix(3)) { entry in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.text)
-                            .lineLimit(2)
-                        Text("\(entry.authorName)・\(entry.kind.rawValue)・\(ActivitySummary.relativeTimeText(from: entry.createdAt, to: Date()))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if boardStore.openEntries.count > 3 {
-                    Text("ほか\(boardStore.openEntries.count - 3)件")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Button {
-                showActivity = true
-            } label: {
-                Label("共有ボードを開く", systemImage: "rectangle.stack")
-            }
-        }
-    }
-
-    // MARK: - 表示
-
-    private var displaySection: some View {
-        Section("表示") {
-            #if PUBLIC_BUILD
+    private var purchaseSection: some View {
+        Section("課金") {
             HStack {
                 Label("プロファイル数", systemImage: "person.2")
                 Spacer()
@@ -678,13 +546,9 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-            #endif
-            Toggle("タブの画面画像を保存する", isOn: $tabStore.snapshotPersistenceEnabled)
-            Text("オフのときは、タブの画面画像はメモリだけに置き、アプリを閉じると消えます。オンにすると次回起動時も「全プロファイルの状況」に画像が出ますが、ログイン済みページの画像が端末に残ります（バックアップ対象外・端末ロック中は読めない保護付き）。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
+    #endif
 
     // MARK: - 検証ログ
 

@@ -1,3 +1,4 @@
+import Security
 import SwiftUI
 
 @main
@@ -5,14 +6,14 @@ struct BrowserHubPoCApp: App {
     @StateObject private var store = BookmarkStore()
     @StateObject private var profileStore = ProfileStore()
     @StateObject private var tabStore = TabStore()
-    #if !PUBLIC_BUILD
-    @StateObject private var agentSyncStore = AgentSyncStore()
-    #endif
     #if PUBLIC_BUILD
     @StateObject private var purchaseStore = PurchaseStore()
     #endif
-    @StateObject private var boardStore = BoardStore()
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        LegacyFeatureCleanup.run()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -22,9 +23,7 @@ struct BrowserHubPoCApp: App {
                     store: store,
                     profileStore: profileStore,
                     tabStore: tabStore,
-                    historyStore: tabStore.historyStore,
-                    agentSyncStore: agentSyncStore,
-                    boardStore: boardStore
+                    historyStore: tabStore.historyStore
                 )
                 #else
                 ContentView(
@@ -32,8 +31,7 @@ struct BrowserHubPoCApp: App {
                     profileStore: profileStore,
                     tabStore: tabStore,
                     historyStore: tabStore.historyStore,
-                    purchaseStore: purchaseStore,
-                    boardStore: boardStore
+                    purchaseStore: purchaseStore
                 )
                 #endif
                 // Appスイッチャーや画面切り替え時にログイン済みページが見えないよう覆う
@@ -43,13 +41,6 @@ struct BrowserHubPoCApp: App {
             }
             .onOpenURL { url in
                 handleDeepLink(url)
-            }
-            .onChange(of: scenePhase) { _, newPhase in
-                #if !PUBLIC_BUILD
-                if newPhase == .active {
-                    agentSyncStore.noteAppActive()
-                }
-                #endif
             }
         }
     }
@@ -102,5 +93,39 @@ struct BrowserHubPoCApp: App {
             urlString: bookmark.urlString,
             title: bookmark.title
         )
+    }
+}
+
+/// 2026-12-22に削除した機能（状況画面・外部送信・共通メモ・画面画像の保存）の
+/// 旧データを、起動時に端末から消す。機能自体はもう存在しない。
+enum LegacyFeatureCleanup {
+    static func run() {
+        let defaults = UserDefaults.standard
+        for key in [
+            "browserHub.agentSync.enabled",
+            "browserHub.agentSync.owner",
+            "browserHub.agentSync.repo",
+            "browserHub.agentSync.path",
+            "browserHub.agentSync.allowlist",
+            "browserHub.agentSync.tokenExpiresAt",
+            "browserHub.agentSync.syncProfileIDs",
+            "browserHub.agentSync.seq",
+            "browserHub.agentSync.lastAppActiveAt",
+            "browserHub.snapshotPersistence.v1"
+        ] {
+            defaults.removeObject(forKey: key)
+        }
+        BrowserHubShared.defaults.removeObject(forKey: "browserHub.sharedBoard.v1")
+        if let directory = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: BrowserHubShared.appGroupID)?
+            .appendingPathComponent("tab-snapshots", isDirectory: true) {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "jp.allsunday1122.browserhubpoc.agentsync",
+            kSecAttrAccount as String: "github-token"
+        ]
+        _ = SecItemDelete(query as CFDictionary)
     }
 }
