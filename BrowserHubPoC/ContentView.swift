@@ -226,11 +226,24 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(tabs) { tab in
-                    Button {
-                        tabStore.activate(tab)
-                        showBrowser = true
-                    } label: {
-                        overviewTabRow(tab: tab, profile: profile)
+                    HStack(spacing: 4) {
+                        Button {
+                            tabStore.activate(tab)
+                            showBrowser = true
+                        } label: {
+                            overviewTabRow(tab: tab, profile: profile)
+                        }
+                        Button {
+                            tabStore.close(tab)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("タブを閉じる")
                     }
                     .swipeActions(edge: .trailing) {
                         Button("閉じる", role: .destructive) {
@@ -268,6 +281,13 @@ struct ContentView: View {
                             detailProfile = profile
                         } label: {
                             Label("プロファイルの詳細", systemImage: "info.circle")
+                        }
+                        if !tabStore.tabs(for: profile.id).isEmpty {
+                            Button(role: .destructive) {
+                                tabStore.closeAllTabs(of: profile.id)
+                            } label: {
+                                Label("タブをすべて閉じる", systemImage: "xmark.circle")
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")

@@ -25,7 +25,7 @@ settings:
     # App Group ID は Info.plist の BrowserHubAppGroupID 経由でコードへ渡す。
     # 公開版（Public構成）では公開用Bundle ID系統のグループへ切り替える。
     BROWSERHUB_APP_GROUP_ID: group.jp.allsunday1122.browserhubpoc
-    BROWSERHUB_DISPLAY_NAME: マルチアカウント
+    BROWSERHUB_DISPLAY_NAME: マルチアカウント内部
   configs:
     Public:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PUBLIC_BUILD"
