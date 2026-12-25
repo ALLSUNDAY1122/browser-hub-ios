@@ -56,7 +56,7 @@ build:
     - eas/configure_ios_credentials
     - eas/configure_ios_version:
         inputs:
-          build_number: "3"
+          build_number: "4"
           app_version: "1.0.0"
     - eas/generate_gymfile_from_template:
         inputs:
