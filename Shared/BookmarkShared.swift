@@ -18,6 +18,7 @@ enum BrowserHubShared {
     }
     static let bookmarksKey = "browserHubPoC.bookmarks.v1"
     static let profilesKey = "browserHubPoC.profiles.v1"
+    static let profileFoldersKey = "browserHubPoC.profileFolders.v1"
     static let urlScheme = "browserhub"
 
     static var defaults: UserDefaults {
@@ -49,6 +50,19 @@ enum BrowserHubShared {
     static func saveProfiles(_ profiles: [BrowserProfile]) {
         guard let data = try? JSONEncoder().encode(profiles) else { return }
         defaults.set(data, forKey: profilesKey)
+    }
+
+    static func loadProfileFolders() -> [ProfileFolder] {
+        guard let data = defaults.data(forKey: profileFoldersKey),
+              let decoded = try? JSONDecoder().decode([ProfileFolder].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    static func saveProfileFolders(_ folders: [ProfileFolder]) {
+        guard let data = try? JSONEncoder().encode(folders) else { return }
+        defaults.set(data, forKey: profileFoldersKey)
     }
 
     /// 共有メニュー等から1件追加する。URLが空なら追加しない。
@@ -136,6 +150,9 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     var id = UUID()
     var name: String
     var colorName: String
+    /// 所属フォルダ。nil はフォルダなし。
+    /// 旧データ（キーなし）でも nil として読めるよう Optional にしている。
+    var folderID: UUID? = nil
 
     /// WKWebsiteDataStore(forIdentifier:) に渡す識別子。
     var dataStoreIdentifier: UUID { id }
@@ -147,6 +164,30 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
             BrowserProfile(name: "個人", colorName: "blue"),
             BrowserProfile(name: "仕事", colorName: "green")
         ]
+    }
+}
+
+/// プロファイルをまとめるフォルダ。プロファイル自体やログイン状態には影響しない
+/// （表示上の分類だけ）。フォルダを削除しても中のプロファイルは残る。
+struct ProfileFolder: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var isCollapsed: Bool = false
+}
+
+/// フォルダ分けの純粋関数群（テスト可能にするため切り出し）
+enum ProfileGrouping {
+    static func profiles(_ profiles: [BrowserProfile], in folder: ProfileFolder) -> [BrowserProfile] {
+        profiles.filter { $0.folderID == folder.id }
+    }
+
+    /// フォルダなし、または存在しないフォルダを指しているプロファイル。
+    static func ungrouped(_ profiles: [BrowserProfile], folders: [ProfileFolder]) -> [BrowserProfile] {
+        let folderIDs = Set(folders.map(\.id))
+        return profiles.filter { profile in
+            guard let folderID = profile.folderID else { return true }
+            return !folderIDs.contains(folderID)
+        }
     }
 }
 

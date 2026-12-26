@@ -29,6 +29,9 @@ struct ContentView: View {
     @State private var detailProfile: BrowserProfile?
     @State private var pendingClearProfile: BrowserProfile?
     @State private var pendingDeleteProfile: BrowserProfile?
+    @State private var showAddFolder = false
+    @State private var renamingFolder: ProfileFolder?
+    @State private var pendingDeleteFolder: ProfileFolder?
 
     private let presetURLs: [(String, String)] = [
         ("Google", "https://www.google.com/"),
@@ -70,6 +73,16 @@ struct ContentView: View {
             .sheet(isPresented: $showAddProfile) {
                 AddProfileView(profileStore: profileStore)
             }
+            .sheet(isPresented: $showAddFolder) {
+                FolderNameView(title: "フォルダを追加", initialName: "") { name in
+                    profileStore.addFolder(name: name)
+                }
+            }
+            .sheet(item: $renamingFolder) { folder in
+                FolderNameView(title: "フォルダ名を変更", initialName: folder.name) { name in
+                    profileStore.renameFolder(folder, to: name)
+                }
+            }
             .sheet(isPresented: $showPaywall) {
                 #if PUBLIC_BUILD
                 PaywallView(purchaseStore: purchaseStore)
@@ -104,7 +117,7 @@ struct ContentView: View {
                     profileStore: profileStore,
                     profile: profile,
                     isSelected: profile.id == selectedProfile.id,
-                    canDelete: profileStore.profiles.count > 1 && profile.id != selectedProfile.id,
+                    canDelete: profileStore.profiles.count > 1,
                     onClear: {
                         detailProfile = nil
                         pendingClearProfile = profile
@@ -152,6 +165,7 @@ struct ContentView: View {
                         pendingDeleteProfile = nil
                         tabStore.closeAllTabs(of: profile.id)
                         historyStore.deleteAll(for: profile.id)
+                        store.deleteAll(for: profile.id)
                         Task {
                             await profileStore.delete(profile)
                             if profileStore.profile(for: profile.id) == nil {
@@ -165,7 +179,25 @@ struct ContentView: View {
                 }
                 Button("キャンセル", role: .cancel) { pendingDeleteProfile = nil }
             } message: {
-                Text("タブ\(pendingDeleteProfile.map { tabStore.tabs(for: $0.id).count } ?? 0)件と、このプロファイルのログイン状態・閲覧履歴をすべて消します。元に戻せません。再ログインが必要になります。")
+                Text("タブ\(pendingDeleteProfile.map { tabStore.tabs(for: $0.id).count } ?? 0)件と、このプロファイルのログイン状態・閲覧履歴・ブックマークをすべて消します。元に戻せません。再ログインが必要になります。")
+            }
+            .confirmationDialog(
+                "フォルダ「\(pendingDeleteFolder?.name ?? "")」を削除しますか？",
+                isPresented: Binding(
+                    get: { pendingDeleteFolder != nil },
+                    set: { if !$0 { pendingDeleteFolder = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("フォルダを削除", role: .destructive) {
+                    if let folder = pendingDeleteFolder {
+                        pendingDeleteFolder = nil
+                        profileStore.deleteFolder(folder)
+                    }
+                }
+                Button("キャンセル", role: .cancel) { pendingDeleteFolder = nil }
+            } message: {
+                Text("中のプロファイルは削除されず、フォルダなしに戻ります。ログイン状態やタブはそのまま残ります。")
             }
             .alert(
                 "消去を確認できませんでした",
@@ -217,7 +249,61 @@ struct ContentView: View {
 
     /// プロファイルごとのタブ一覧。タップでそのタブを開く。
     private var overviewSections: some View {
-        ForEach(profileStore.profiles) { profile in
+        Group {
+            ForEach(profileStore.folders) { folder in
+                folderHeaderSection(folder)
+                if !folder.isCollapsed {
+                    ForEach(profileStore.profiles(in: folder)) { profile in
+                        profileSection(profile)
+                    }
+                }
+            }
+            ForEach(profileStore.ungroupedProfiles) { profile in
+                profileSection(profile)
+            }
+        }
+    }
+
+    private func folderHeaderSection(_ folder: ProfileFolder) -> some View {
+        Section {
+            if profileStore.profiles(in: folder).isEmpty {
+                Text("プロファイルがありません。各プロファイルのメニューから「フォルダへ移動」で入れられます。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            HStack(spacing: 6) {
+                Image(systemName: folder.isCollapsed ? "folder" : "folder.fill")
+                Text(folder.name)
+                    .font(.headline)
+                Text("\(profileStore.profiles(in: folder).count)件")
+                Spacer()
+                Button {
+                    profileStore.toggleFolderCollapsed(folder)
+                } label: {
+                    Image(systemName: folder.isCollapsed ? "chevron.down" : "chevron.up")
+                }
+                .accessibilityLabel(folder.isCollapsed ? "フォルダを開く" : "フォルダを閉じる")
+                Menu {
+                    Button {
+                        renamingFolder = folder
+                    } label: {
+                        Label("フォルダ名を変更", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        pendingDeleteFolder = folder
+                    } label: {
+                        Label("フォルダを削除", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func profileSection(_ profile: BrowserProfile) -> some View {
             Section {
                 let tabs = tabStore.tabs(for: profile.id)
                     .sorted { $0.updatedAt > $1.updatedAt }
@@ -269,19 +355,49 @@ struct ContentView: View {
                     }
                     Spacer()
                     Text("タブ\(tabStore.tabs(for: profile.id).count)件")
-                    // 破壊的操作（消去・削除）は誤タップ防止のためここには置かず、
-                    // プロファイル詳細画面の最下部に隔離する
                     Menu {
                         Button {
                             renamingProfile = profile
                         } label: {
                             Label("名前を変更", systemImage: "pencil")
                         }
+                        Menu {
+                            ForEach(profileStore.folders) { folder in
+                                Button {
+                                    profileStore.move(profile, toFolder: folder.id)
+                                } label: {
+                                    if profile.folderID == folder.id {
+                                        Label(folder.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(folder.name)
+                                    }
+                                }
+                            }
+                            if profile.folderID != nil {
+                                Button {
+                                    profileStore.move(profile, toFolder: nil)
+                                } label: {
+                                    Label("フォルダから出す", systemImage: "folder.badge.minus")
+                                }
+                            }
+                            if profileStore.folders.isEmpty {
+                                Text("フォルダがありません")
+                            }
+                        } label: {
+                            Label("フォルダへ移動", systemImage: "folder")
+                        }
                         Button {
                             detailProfile = profile
                         } label: {
                             Label("プロファイルの詳細", systemImage: "info.circle")
                         }
+                        // 削除は確認ダイアログを必ず挟む。最後の1件は削除不可。
+                        Button(role: .destructive) {
+                            pendingDeleteProfile = profile
+                        } label: {
+                            Label("プロファイルを削除", systemImage: "trash")
+                        }
+                        .disabled(profileStore.profiles.count <= 1)
                         if !tabStore.tabs(for: profile.id).isEmpty {
                             Button(role: .destructive) {
                                 tabStore.closeAllTabs(of: profile.id)
@@ -295,7 +411,6 @@ struct ContentView: View {
                     }
                 }
             }
-        }
     }
 
     private func overviewTabRow(tab: BrowserTab, profile: BrowserProfile) -> some View {
@@ -376,6 +491,11 @@ struct ContentView: View {
                 }
             } label: {
                 Label("プロファイルを追加", systemImage: "plus")
+            }
+            Button {
+                showAddFolder = true
+            } label: {
+                Label("フォルダを追加", systemImage: "folder.badge.plus")
             }
             Text("プロファイルごとにCookieとログイン状態が分かれます。別アカウントでログインしても、元のプロファイルのログインは残ります。")
                 .font(.footnote)
@@ -808,9 +928,7 @@ struct ProfileDetailView: View {
                     }
                     .disabled(!canDelete)
                     if !canDelete {
-                        Text(isSelected
-                            ? "選択中のプロファイルは削除できません。先に別のプロファイルへ切り替えてください。"
-                            : "最後の1件は削除できません。")
+                        Text("最後の1件は削除できません。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -874,6 +992,39 @@ struct AddProfileView: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+        }
+    }
+}
+
+
+/// フォルダの追加・名前変更シート。
+struct FolderNameView: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let initialName: String
+    let onSave: (String) -> Void
+
+    @State private var name = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("フォルダ名（例: 仕事用）", text: $name)
+            }
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        onSave(name)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { name = initialName }
         }
     }
 }

@@ -15,12 +15,21 @@ final class ProfileStore: ObservableObject {
         }
     }
 
+    /// プロファイルをまとめるフォルダ（表示上の分類のみ）。
+    @Published var folders: [ProfileFolder] = [] {
+        didSet {
+            guard !isLoading else { return }
+            BrowserHubShared.saveProfileFolders(folders)
+        }
+    }
+
     private var isLoading = false
 
     init() {
         isLoading = true
         let hasSaved = BrowserHubShared.defaults.data(forKey: BrowserHubShared.profilesKey) != nil
         profiles = BrowserHubShared.loadProfiles()
+        folders = BrowserHubShared.loadProfileFolders()
         isLoading = false
         if !hasSaved {
             // 初回は既定プロファイルのUUIDを固定するため即保存する
@@ -44,6 +53,50 @@ final class ProfileStore: ObservableObject {
         guard !trimmed.isEmpty,
               let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         profiles[index].name = trimmed
+    }
+
+    // MARK: - フォルダ
+
+    func profiles(in folder: ProfileFolder) -> [BrowserProfile] {
+        ProfileGrouping.profiles(profiles, in: folder)
+    }
+
+    var ungroupedProfiles: [BrowserProfile] {
+        ProfileGrouping.ungrouped(profiles, folders: folders)
+    }
+
+    func addFolder(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        folders.append(ProfileFolder(name: trimmed))
+    }
+
+    func renameFolder(_ folder: ProfileFolder, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        folders[index].name = trimmed
+    }
+
+    /// フォルダだけを削除する。中身のプロファイルはフォルダなしに戻り、残る。
+    func deleteFolder(_ folder: ProfileFolder) {
+        for index in profiles.indices where profiles[index].folderID == folder.id {
+            profiles[index].folderID = nil
+        }
+        folders.removeAll(where: { $0.id == folder.id })
+    }
+
+    func toggleFolderCollapsed(_ folder: ProfileFolder) {
+        guard let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        folders[index].isCollapsed.toggle()
+    }
+
+    /// プロファイルをフォルダへ移す（nil でフォルダから出す）。
+    /// ログイン状態・タブ・履歴には影響しない。
+    func move(_ profile: BrowserProfile, toFolder folderID: UUID?) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        if let folderID, !folders.contains(where: { $0.id == folderID }) { return }
+        profiles[index].folderID = folderID
     }
 
     func setColor(_ profile: BrowserProfile, colorName: String) {

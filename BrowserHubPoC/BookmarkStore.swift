@@ -46,6 +46,11 @@ final class BookmarkStore: ObservableObject {
         bookmarks[index].profileID = profileID
     }
 
+    /// プロファイル削除時の後始末。そのプロファイルのブックマークをすべて消す。
+    func deleteAll(for profileID: UUID) {
+        bookmarks.removeAll(where: { $0.profileID == profileID })
+    }
+
     func delete(_ bookmark: Bookmark) {
         bookmarks.removeAll(where: { $0.id == bookmark.id })
     }
