@@ -67,5 +67,11 @@ build:
               exit 1
             fi
           done
+          for WORD in "ログイン状態を書き出す" "multiaccount-migration" "LoginExport"; do
+            if grep -a -q "$WORD" "$APP_BINARY"; then
+              echo "ERROR: internal-only login export found in the public binary: $WORD"
+              exit 1
+            fi
+          done
           echo "Public archive OK; no deleted features in the binary."
           ls build/BrowserHubPublic.xcarchive/Products/Applications/BrowserHubPoC.app

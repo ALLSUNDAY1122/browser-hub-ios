@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var showPaywall = false
     @State private var showHistory = false
     @State private var showHelp = false
+    @State private var showExportSheet = false
     @State private var showOnboarding = false
     @State private var bookmarkSearchText = ""
     @AppStorage("browserHub.hasSeenOnboarding.v1") private var hasSeenOnboarding = false
@@ -58,6 +59,9 @@ struct ContentView: View {
                 purchaseSection
                 #endif
                 helpSection
+                #if !PUBLIC_BUILD
+                loginExportSection
+                #endif
                 logSection
             }
             .navigationTitle("タブとプロファイル")
@@ -102,6 +106,13 @@ struct ContentView: View {
                 HelpView {
                     openDemoDelayed()
                 }
+            }
+            .sheet(isPresented: $showExportSheet) {
+                #if !PUBLIC_BUILD
+                LoginExportView(profileStore: profileStore)
+                #else
+                EmptyView()
+                #endif
             }
             .sheet(isPresented: $showOnboarding) {
                 OnboardingView {
@@ -644,6 +655,23 @@ struct ContentView: View {
             }
         }
     }
+
+    #if !PUBLIC_BUILD
+    // MARK: - ログイン状態の書き出し（内部版のみ）
+
+    private var loginExportSection: some View {
+        Section("移行（内部版のみ）") {
+            Button {
+                showExportSheet = true
+            } label: {
+                Label("ログイン状態を書き出す", systemImage: "square.and.arrow.up")
+            }
+            Text("全プロファイルのCookieをパスワードで暗号化して書き出します。公開版にはこの機能はありません。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+    #endif
 
     /// 審査用デモを現在のプロファイルのタブで開く。
     /// シート表示中は全画面カバーと競合するため、少し遅らせて開く。
