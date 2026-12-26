@@ -60,6 +60,7 @@ struct ContentView: View {
                 #endif
                 helpSection
                 #if !PUBLIC_BUILD
+                adBlockSection
                 loginExportSection
                 #endif
                 logSection
@@ -657,6 +658,35 @@ struct ContentView: View {
     }
 
     #if !PUBLIC_BUILD
+    // MARK: - 広告ブロック（内部版試行）
+
+    private var adBlockSection: some View {
+        Section("広告ブロック（内部版試行）") {
+            Toggle(
+                "広告ブロック",
+                isOn: Binding(
+                    get: { tabStore.adBlock.isEnabled },
+                    set: { tabStore.setAdBlockEnabled($0) }
+                )
+            )
+            Text("既定はOFFです。ONにすると既知の広告・トラッキングドメインへの通信と一部の広告要素を止めます。壊れるサイトはブラウザ画面のメニューから、そのサイトだけ止められます。公開版にはこの機能はありません。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if !tabStore.adBlock.exceptionHosts.isEmpty {
+                ForEach(tabStore.adBlock.exceptionHosts, id: \.self) { host in
+                    HStack {
+                        Label(host, systemImage: "shield.slash")
+                        Spacer()
+                        Button("例外を解除") {
+                            tabStore.setAdBlockException(host: host, enabled: false)
+                        }
+                        .font(.footnote)
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - ログイン状態の書き出し（内部版のみ）
 
     private var loginExportSection: some View {

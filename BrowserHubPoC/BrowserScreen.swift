@@ -320,6 +320,22 @@ struct BrowserScreen: View {
                         systemImage: tab.isDesktopMode ? "checkmark.circle.fill" : "desktopcomputer"
                     )
                 }
+                #if !PUBLIC_BUILD
+                if tabStore.adBlock.isEnabled, let host = webView.url?.host {
+                    Button {
+                        tabStore.setAdBlockException(
+                            host: host,
+                            enabled: !tabStore.adBlock.isException(host: host)
+                        )
+                    } label: {
+                        Label(
+                            "このサイトでは広告ブロックを止める",
+                            systemImage: tabStore.adBlock.isException(host: host)
+                                ? "checkmark.circle.fill" : "shield.slash"
+                        )
+                    }
+                }
+                #endif
                 Section("外部ブラウザで開く") {
                     ForEach(TargetBrowser.allCases) { browser in
                         Button(browser.rawValue) {

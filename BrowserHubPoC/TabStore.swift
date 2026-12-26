@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import UIKit
 import WebKit
@@ -89,6 +90,12 @@ final class TabStore: ObservableObject {
     /// 閲覧履歴。ナビゲーション完了時にここへ記録する。
     let historyStore = HistoryStore()
 
+    #if !PUBLIC_BUILD
+    /// 広告ブロック（内部版試行）。既定はOFF。
+    let adBlock = AdBlockStore()
+    private var adBlockCancellable: AnyCancellable?
+    #endif
+
     /// デスクトップ表示で使うUser-Agent（デスクトップ版Safari相当）。
     /// 利用者がタブごとに切り替える通常のブラウザ機能として使う。
     static let desktopUserAgent =
@@ -105,7 +112,55 @@ final class TabStore: ObservableObject {
         if let raw = UserDefaults.standard.string(forKey: Self.activeTabKey) {
             activeTabID = UUID(uuidString: raw)
         }
+        #if !PUBLIC_BUILD
+        // 設定画面とブラウザ画面が変更を拾えるよう、変更通知を転送する。
+        adBlockCancellable = adBlock.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        adBlock.onRuleListReady = { [weak self] in
+            self?.applyAdBlockToCachedWebViews(reload: true)
+        }
+        adBlock.prepareRuleList()
+        #endif
     }
+
+    #if !PUBLIC_BUILD
+    // MARK: - 広告ブロック（内部版試行）
+
+    /// 広告ブロックのON/OFFを切り替え、キャッシュ済みWebViewにも反映する。
+    func setAdBlockEnabled(_ enabled: Bool) {
+        guard adBlock.isEnabled != enabled else { return }
+        adBlock.isEnabled = enabled
+        log("広告ブロック: \(enabled ? "オン" : "オフ")")
+        if enabled {
+            // コンパイル完了時（準備済みの場合は即時）に
+            // onRuleListReady で反映と再読み込みが行われる。
+            adBlock.prepareRuleList()
+        } else {
+            applyAdBlockToCachedWebViews(reload: true)
+        }
+    }
+
+    /// そのサイトだけ広告ブロックを止める例外を切り替える。
+    func setAdBlockException(host: String, enabled: Bool) {
+        guard adBlock.setException(host: host, enabled: enabled) else { return }
+        log("広告ブロック例外\(enabled ? "追加" : "解除"): \(host)")
+        if adBlock.isEnabled {
+            adBlock.prepareRuleList()
+        }
+    }
+
+    /// キャッシュ済みWebViewすべてへ現在の広告ブロック状態を反映する。
+    private func applyAdBlockToCachedWebViews(reload: Bool) {
+        for (tabID, webView) in webViews {
+            adBlock.apply(to: webView.configuration.userContentController)
+            if reload, let tab = tab(for: tabID), tab.htmlContent == nil,
+               webView.url != nil {
+                webView.reload()
+            }
+        }
+    }
+    #endif
 
     // MARK: - タブのサムネイル（メモリのみ）
 
@@ -274,6 +329,9 @@ final class TabStore: ObservableObject {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profile.dataStoreIdentifier)
         configuration.allowsInlineMediaPlayback = true
+        #if !PUBLIC_BUILD
+        adBlock.apply(to: configuration.userContentController)
+        #endif
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         // UAは既定ではWebKit標準のまま変更しない（2026-12-19決定：標準UA原則。
