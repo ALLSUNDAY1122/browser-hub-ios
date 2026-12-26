@@ -2,230 +2,148 @@
 import Foundation
 import WebKit
 
-/// 広告ブロック（内部版試行）。
+/// 広告ブロック（内部版試行）のルール定義。
 ///
-/// - 既定はOFF。利用者が設定でONにした場合だけ効く。
-/// - ルールはアプリ同梱の自前リストのみ。外部リストは自動取得しない。
-/// - ログイン・認証系ドメインはブロック対象に入れない。
-/// - 壊れるサイトは例外ホストとして登録でき、そのサイトだけ
-///   ignore-previous-rules でブロックを止められる。
-/// - 公開版（PUBLIC_BUILD）にはこのファイル自体が含まれない。
-@MainActor
-final class AdBlockStore: ObservableObject {
-    /// ルールリストの版数。ルールを変更したら上げる。
-    static let ruleVersion = 1
+/// 方針（2026-12-26 rakumail承認、APP-20261226-08）:
+/// - 保守的な2層のみ。既知の広告・トラッキングドメインの遮断と、
+///   限定したCSSセレクタの非表示。Brave並みの網羅は目指さない。
+/// - 認証・ログイン系ドメインは対象にしない。ファーストパーティは止めない
+///   （遮断は third-party 読み込みのみ。例外サイトでは ignore-previous-rules）。
+/// - 外部リストの取得はしない。ルールはアプリ内蔵のJSONをコンパイルする。
+/// - 公開版（PUBLIC_BUILD）ではこのファイル自体が空になり、UIも機能もない。
+enum AdBlockRules {
 
-    private static let enabledKey = "browserHub.adBlock.enabled.v1"
-    private static let exceptionHostsKey = "browserHub.adBlock.exceptionHosts.v1"
+    /// ルールの版。ドメインやセレクタを変えたら上げる。
+    /// コンパイル済みリストの識別子に含めるため、古いリストと混ざらない。
+    static let version = 1
 
-    /// 広告ブロックが有効か。既定はOFF。
-    @Published var isEnabled: Bool {
-        didSet {
-            UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
-        }
-    }
-
-    /// ブロックを止める例外ホスト（小文字・ソート済み）。
-    @Published private(set) var exceptionHosts: [String] {
-        didSet {
-            UserDefaults.standard.set(exceptionHosts, forKey: Self.exceptionHostsKey)
-        }
-    }
-
-    /// コンパイル済みルールリスト。準備が終わるまでは nil。
-    private(set) var compiledRuleList: WKContentRuleList?
-
-    /// ルールリストの準備が終わったときに呼ばれる。
-    /// TabStoreがキャッシュ済みWebViewへ反映するために使う。
-    var onRuleListReady: (() -> Void)?
-
-    /// 現在コンパイル中（または完了済み）の識別子。
-    private var currentIdentifier: String?
-
-    init() {
-        isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
-        let saved = UserDefaults.standard.stringArray(forKey: Self.exceptionHostsKey) ?? []
-        exceptionHosts = Self.normalizedHosts(saved)
-    }
-
-    // MARK: - 例外ホスト
-
-    func isException(host: String) -> Bool {
-        guard let normalized = Self.normalizedHost(host) else { return false }
-        return exceptionHosts.contains(normalized)
-    }
-
-    /// 例外ホストを追加・解除する。変更があったら true。
-    @discardableResult
-    func setException(host: String, enabled: Bool) -> Bool {
-        guard let normalized = Self.normalizedHost(host) else { return false }
-        if enabled {
-            guard !exceptionHosts.contains(normalized) else { return false }
-            exceptionHosts = Self.normalizedHosts(exceptionHosts + [normalized])
-        } else {
-            guard exceptionHosts.contains(normalized) else { return false }
-            exceptionHosts = exceptionHosts.filter { $0 != normalized }
-        }
-        // 例外が変わったらルールリストを作り直す。
-        compiledRuleList = nil
-        currentIdentifier = nil
-        return true
-    }
-
-    // MARK: - ルールリストの準備と適用
-
-    /// 有効な場合にルールリストをコンパイルする。
-    /// 完了したら onRuleListReady を呼ぶ。失敗してもアプリは止めない
-    /// （ブロックが効かないだけで、表示は従来どおりになる）。
-    func prepareRuleList() {
-        guard isEnabled else { return }
-        let identifier = Self.identifier(exceptionHosts: exceptionHosts)
-        if compiledRuleList != nil, currentIdentifier == identifier {
-            onRuleListReady?()
-            return
-        }
-        currentIdentifier = identifier
-        let json = Self.rulesJSON(exceptionHosts: exceptionHosts)
-        WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: identifier,
-            encodedContentRuleList: json
-        ) { [weak self] ruleList, _ in
-            Task { @MainActor in
-                guard let self, self.currentIdentifier == identifier else { return }
-                self.compiledRuleList = ruleList
-                if ruleList != nil {
-                    self.onRuleListReady?()
-                }
-            }
-        }
-    }
-
-    /// WebViewのユーザーコンテンツへ現在の状態を反映する。
-    func apply(to userContentController: WKUserContentController) {
-        userContentController.removeAllContentRuleLists()
-        guard isEnabled, let compiledRuleList else { return }
-        userContentController.add(compiledRuleList)
-    }
-
-    // MARK: - ルール生成（テスト可能な純粋関数）
-
-    /// ブロック対象の広告・トラッキングドメイン。
-    /// 認証系ドメイン（accounts.google.com、chatgpt.com、claude.ai、
-    /// x.com、youtube.com等）は入れない。
+    /// 遮断する既知の広告・トラッキングドメイン。
+    /// 認証・ログイン・決済・動画配信・SNS本体のドメインは入れない。
     static let blockedDomains: [String] = [
+        // Google広告系（本体・認証系は含めない）
         "doubleclick.net",
         "googlesyndication.com",
         "googleadservices.com",
-        "adservice.google.com",
+        "googletagservices.com",
+        // 主要アドネットワーク・SSP/DSP
         "amazon-adsystem.com",
         "criteo.com",
         "criteo.net",
         "taboola.com",
         "outbrain.com",
-        "scorecardresearch.com",
-        "quantserve.com",
-        "moatads.com",
-        "adsrvr.org",
+        "adnxs.com",
         "rubiconproject.com",
         "pubmatic.com",
         "openx.net",
         "smartadserver.com",
+        "adsrvr.org",
         "adform.net",
-        "yieldmo.com",
-        "sharethrough.com",
-        "triplelift.com",
+        "bidswitch.net",
         "casalemedia.com",
-        "media.net",
+        "33across.com",
+        "sharethrough.com",
+        "teads.tv",
+        "moatads.com",
+        // 計測系
+        "scorecardresearch.com",
+        "quantserve.com",
+        // 国内アドネットワーク
         "i-mobile.co.jp",
-        "fluct.jp",
+        "adlantis.jp",
         "microad.jp",
-        "popin.cc",
-        "logly.co.jp",
-        "zucks.co.jp",
-        "nend.net",
-        "ad-stir.com",
-        "yads.c.yimg.jp"
+        "fluct.jp",
+        "adm.shinobi.jp",
     ]
 
-    /// 要素非表示（コスメティック）の限定セレクタ。
-    /// 汎用セレクタの大量投入はせず、広告枠と分かるものだけにする。
-    static let cosmeticSelectors: [String] = [
+    /// 非表示にする要素のセレクタ（限定）。汎用すぎる指定はサイトを壊すため避ける。
+    static let cssDisplayNoneSelector = [
         "ins.adsbygoogle",
-        "iframe[id^='google_ads']",
-        "div[id^='div-gpt-ad']",
-        "[id^='taboola-']",
-        ".outbrain-widget"
-    ]
+        "iframe[src*='doubleclick']",
+        "iframe[src*='googlesyndication']",
+        "[id^='google_ads_']",
+        ".ad-banner",
+        ".ad-container",
+        ".ad-slot",
+    ].joined(separator: ", ")
 
-    /// ルールリスト識別子。版数と例外ホストで決まる。
-    static func identifier(exceptionHosts: [String]) -> String {
-        let hosts = normalizedHosts(exceptionHosts)
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in hosts.joined(separator: ",").utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x100000001b3
-        }
-        return "browserhub-adblock-v\(ruleVersion)-\(String(hash, radix: 16))"
+    /// 例外ホストを正規化する（小文字化・重複除去・整列）。
+    static func normalizedExceptionHosts(_ hosts: [String]) -> [String] {
+        Array(Set(hosts.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty })).sorted()
     }
 
-    /// WKContentRuleList用のJSON文字列を作る。
-    /// 例外ホストがある場合は、末尾にignore-previous-rulesを置き、
-    /// そのサイトだけ先行ルールを無効化する。
-    static func rulesJSON(exceptionHosts: [String]) -> String {
-        var rules: [[String: Any]] = []
-
-        for domain in blockedDomains {
-            let escaped = domain.replacingOccurrences(of: ".", with: "\\.")
-            rules.append([
-                "trigger": [
-                    "url-filter": "^https?://([^/]+\\.)?\(escaped)[:/]",
-                    "load-type": ["third-party"]
-                ],
-                "action": ["type": "block"]
-            ])
+    /// コンパイル済みリストの識別子。版と例外リストのハッシュを含む。
+    /// 例外が変われば識別子も変わるため、古いリストを取り違えない。
+    static func identifier(exceptionHosts: [String]) -> String {
+        let joined = normalizedExceptionHosts(exceptionHosts).joined(separator: ",")
+        // FNV-1a（Swift標準のHasherは実行ごとに変わるため使わない）
+        var hash: UInt64 = 14695981039346656037
+        for byte in joined.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
         }
+        return "browserhub.adblock.v\(version).\(String(hash, radix: 16))"
+    }
 
-        rules.append([
-            "trigger": ["url-filter": ".*"],
-            "action": [
-                "type": "css-display-none",
-                "selector": cosmeticSelectors.joined(separator: ", ")
-            ]
-        ])
-
-        let hosts = normalizedHosts(exceptionHosts)
-        if !hosts.isEmpty {
+    /// WKContentRuleList 用のルールJSONを組み立てる。
+    /// 例外ホストがある場合は最後に ignore-previous-rules を置き、
+    /// そのサイト（ファーストパーティ）では前のルールをすべて無効化する。
+    static func ruleJSON(exceptionHosts: [String]) -> String {
+        let alternation = blockedDomains
+            .map { $0.replacingOccurrences(of: ".", with: "\\.") }
+            .joined(separator: "|")
+        var rules: [[String: Any]] = [
+            [
+                "trigger": [
+                    "url-filter": "^https?://([^/@]+\\.)?(\(alternation))([:/?#]|$)",
+                    "load-type": ["third-party"],
+                    "resource-type": ["script", "image", "style-sheet", "raw", "media", "document", "ping"],
+                ],
+                "action": ["type": "block"],
+            ],
+            [
+                "trigger": ["url-filter": ".*"],
+                "action": ["type": "css-display-none", "selector": cssDisplayNoneSelector],
+            ],
+        ]
+        let exceptions = normalizedExceptionHosts(exceptionHosts)
+        if !exceptions.isEmpty {
             rules.append([
                 "trigger": [
                     "url-filter": ".*",
-                    "if-domain": hosts.map { "*\($0)" }
+                    "if-domain": exceptions.map { "*\($0)" },
                 ],
-                "action": ["type": "ignore-previous-rules"]
+                "action": ["type": "ignore-previous-rules"],
             ])
         }
-
-        guard let data = try? JSONSerialization.data(withJSONObject: rules),
+        guard let data = try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else {
             return "[]"
         }
         return json
     }
+}
 
-    /// ホスト名を小文字化し、末尾のドットを取り除く。
-    static func normalizedHost(_ host: String) -> String? {
-        var value = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        while value.hasSuffix(".") {
-            value.removeLast()
-        }
-        guard !value.isEmpty, value.contains("."), !value.contains(" "),
-              !value.contains("/"), !value.contains(":") else {
-            return nil
-        }
-        return value
-    }
+/// ルールJSONをコンパイルして保持する。識別子が一致する間は再利用する。
+@MainActor
+final class AdBlockRuleCompiler {
+    static let shared = AdBlockRuleCompiler()
 
-    static func normalizedHosts(_ hosts: [String]) -> [String] {
-        Array(Set(hosts.compactMap(normalizedHost))).sorted()
+    private(set) var compiledList: WKContentRuleList?
+    private(set) var compiledIdentifier: String?
+
+    private init() {}
+
+    @discardableResult
+    func compile(identifier: String, json: String) async throws -> WKContentRuleList {
+        if let compiledList, compiledIdentifier == identifier {
+            return compiledList
+        }
+        let list = try await WKContentRuleListStore.default()
+            .compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json)
+        compiledList = list
+        compiledIdentifier = identifier
+        return list
     }
 }
 #endif

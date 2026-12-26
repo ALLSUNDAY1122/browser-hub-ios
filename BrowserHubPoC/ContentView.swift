@@ -60,8 +60,8 @@ struct ContentView: View {
                 #endif
                 helpSection
                 #if !PUBLIC_BUILD
-                adBlockSection
                 loginExportSection
+                adBlockSection
                 #endif
                 logSection
             }
@@ -658,35 +658,6 @@ struct ContentView: View {
     }
 
     #if !PUBLIC_BUILD
-    // MARK: - 広告ブロック（内部版試行）
-
-    private var adBlockSection: some View {
-        Section("広告ブロック（内部版試行）") {
-            Toggle(
-                "広告ブロック",
-                isOn: Binding(
-                    get: { tabStore.adBlock.isEnabled },
-                    set: { tabStore.setAdBlockEnabled($0) }
-                )
-            )
-            Text("既定はOFFです。ONにすると既知の広告・トラッキングドメインへの通信と一部の広告要素を止めます。壊れるサイトはブラウザ画面のメニューから、そのサイトだけ止められます。公開版にはこの機能はありません。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            if !tabStore.adBlock.exceptionHosts.isEmpty {
-                ForEach(tabStore.adBlock.exceptionHosts, id: \.self) { host in
-                    HStack {
-                        Label(host, systemImage: "shield.slash")
-                        Spacer()
-                        Button("例外を解除") {
-                            tabStore.setAdBlockException(host: host, enabled: false)
-                        }
-                        .font(.footnote)
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - ログイン状態の書き出し（内部版のみ）
 
     private var loginExportSection: some View {
@@ -699,6 +670,41 @@ struct ContentView: View {
             Text("全プロファイルのCookieをパスワードで暗号化して書き出します。公開版にはこの機能はありません。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - 広告ブロック（内部版試行）
+
+    private var adBlockSection: some View {
+        Section("広告ブロック（内部版のみ）") {
+            Toggle(isOn: Binding(
+                get: { tabStore.adBlockEnabled },
+                set: { tabStore.setAdBlockEnabled($0) }
+            )) {
+                Label("広告ブロック（内部版試行）", systemImage: "shield.lefthalf.filled")
+            }
+            Text("既定はオフです。既知の広告・トラッキングドメインだけを止める保守的な試行で、公開版にはありません。表示が崩れるサイトでは、ブラウザ画面のメニュー「このサイトでは広告ブロックを止める」からサイトごとに止められます。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if tabStore.adBlockExceptionHosts.isEmpty {
+                Text("例外サイトはありません")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(tabStore.adBlockExceptionHosts, id: \.self) { host in
+                    HStack {
+                        Text(host)
+                        Spacer()
+                        Button(role: .destructive) {
+                            tabStore.removeAdBlockException(host: host)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(host) を例外から外す")
+                    }
+                }
+            }
         }
     }
     #endif
