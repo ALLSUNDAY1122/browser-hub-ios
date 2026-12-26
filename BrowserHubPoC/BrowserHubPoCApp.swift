@@ -10,6 +10,9 @@ struct BrowserHubPoCApp: App {
     @StateObject private var purchaseStore = PurchaseStore()
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    #if !PUBLIC_BUILD
+    @State private var pendingShareOpen: PendingShareOpen?
+    #endif
 
     init() {
         LegacyFeatureCleanup.run()
@@ -42,6 +45,31 @@ struct BrowserHubPoCApp: App {
             .onOpenURL { url in
                 handleDeepLink(url)
             }
+            #if !PUBLIC_BUILD
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { presentPendingShareOpenIfNeeded() }
+            }
+            .sheet(item: $pendingShareOpen) { pending in
+                ShareOpenProfilePicker(
+                    urlString: pending.urlString,
+                    profiles: profileStore.profiles,
+                    onSelect: { profile in
+                        BrowserHubShared.clearPendingShareOpen()
+                        pendingShareOpen = nil
+                        if let tab = tabStore.openOrActivate(
+                            profileID: profile.id,
+                            urlString: pending.urlString
+                        ) {
+                            tabStore.noteDeepLinkLanding(profileID: profile.id, tabID: tab.id)
+                        }
+                    },
+                    onCancel: {
+                        BrowserHubShared.clearPendingShareOpen()
+                        pendingShareOpen = nil
+                    }
+                )
+            }
+            #endif
         }
     }
 
@@ -64,7 +92,22 @@ struct BrowserHubPoCApp: App {
     /// 対象ブックマークをそのプロファイルのタブで開く（v2）。
     /// 他アプリからのHTTP/HTTPSリンクは、最後に使ったプロファイルで
     /// 直接開く（デフォルトブラウザ要件：指定先へ直接遷移）。
+    #if !PUBLIC_BUILD
+    /// 共有シートから渡されたURLがあれば、プロファイル選択画面を出す。
+    private func presentPendingShareOpenIfNeeded() {
+        guard pendingShareOpen == nil,
+              let pending = BrowserHubShared.loadPendingShareOpen() else { return }
+        pendingShareOpen = pending
+    }
+    #endif
+
     private func handleDeepLink(_ url: URL) {
+        #if !PUBLIC_BUILD
+        if BrowserHubShared.isShareOpenDeepLink(url) {
+            presentPendingShareOpenIfNeeded()
+            return
+        }
+        #endif
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             let profileID = profileStore.profile(for: tabStore.selectedProfileID)?.id
                 ?? profileStore.profiles.first?.id
@@ -129,3 +172,61 @@ enum LegacyFeatureCleanup {
         _ = SecItemDelete(query as CFDictionary)
     }
 }
+
+
+#if !PUBLIC_BUILD
+extension PendingShareOpen: Identifiable {
+    var id: String { urlString }
+}
+
+/// 共有シートから受け取ったURLを、どのプロファイルで開くか選ぶ画面（内部版のみ）。
+/// 色＋名前で取り違えを防ぐ。選ぶまでURLは開かない。
+struct ShareOpenProfilePicker: View {
+    let urlString: String
+    let profiles: [BrowserProfile]
+    let onSelect: (BrowserProfile) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(urlString)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                } header: {
+                    Text("共有URLを開くプロファイル")
+                }
+                Section {
+                    ForEach(profiles) { profile in
+                        Button {
+                            onSelect(profile)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(profile.color)
+                                    .frame(width: 18, height: 18)
+                                Text(profile.name)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("プロファイルを選んで開く")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { onCancel() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+#endif

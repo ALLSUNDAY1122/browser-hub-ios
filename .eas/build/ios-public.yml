@@ -139,9 +139,16 @@ build:
             echo "ERROR: agent-sync wording found in the public binary"
             exit 1
           fi
-          for WORD in "全プロファイルの状況" "共有ボード" "タブの画面画像を保存する" "ActivityView" "BoardStore"; do
+          for WORD in "全プロファイルの状況" "共有ボード" "タブの画面画像を保存する" "ActivityView" "BoardStore" "共有URLを開くプロファイル" "ShareOpenProfilePicker" "pendingShareOpen"; do
             if grep -a -q "$WORD" "$APP_BINARY"; then
               echo "ERROR: deleted feature wording found in the public binary: $WORD"
+              exit 1
+            fi
+          done
+          # Internal-only share-open wording must not appear in extensions either.
+          for EXT_BINARY in $(find /tmp/public-ipa -path '*.appex/*' -type f | head -20); do
+            if grep -a -q "共有URLを開くプロファイル" "$EXT_BINARY" 2>/dev/null; then
+              echo "ERROR: internal-only share-open wording found in public extension: $EXT_BINARY"
               exit 1
             fi
           done

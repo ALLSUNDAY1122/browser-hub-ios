@@ -19,6 +19,10 @@ enum BrowserHubShared {
     static let bookmarksKey = "browserHubPoC.bookmarks.v1"
     static let profilesKey = "browserHubPoC.profiles.v1"
     static let profileFoldersKey = "browserHubPoC.profileFolders.v1"
+    #if !PUBLIC_BUILD
+    /// 共有シートから「プロファイルを選んで開く」で渡すURL（内部版のみ使用）。
+    static let pendingShareOpenKey = "browserHubPoC.pendingShareOpen.v1"
+    #endif
     static let urlScheme = "browserhub"
 
     static var defaults: UserDefaults {
@@ -99,6 +103,47 @@ enum BrowserHubShared {
         return components.url
     }
 
+    #if !PUBLIC_BUILD
+    // MARK: - 共有シートから開く（内部版のみ）
+
+    /// 共有されたURLを本体へ渡すためApp Groupへ保存する。
+    /// http/https以外は受け付けない。保存できたらtrue。
+    @discardableResult
+    static func savePendingShareOpen(urlString: String) -> Bool {
+        guard let url = URLConversion.webURL(from: urlString) else { return false }
+        let pending = PendingShareOpen(urlString: url.absoluteString)
+        guard let data = try? JSONEncoder().encode(pending) else { return false }
+        defaults.set(data, forKey: pendingShareOpenKey)
+        return true
+    }
+
+    static func loadPendingShareOpen() -> PendingShareOpen? {
+        guard let data = defaults.data(forKey: pendingShareOpenKey),
+              let decoded = try? JSONDecoder().decode(PendingShareOpen.self, from: data),
+              URLConversion.webURL(from: decoded.urlString) != nil else {
+            return nil
+        }
+        return decoded
+    }
+
+    static func clearPendingShareOpen() {
+        defaults.removeObject(forKey: pendingShareOpenKey)
+    }
+
+    /// 本体アプリを起動してプロファイル選択画面を出すためのディープリンク。
+    static var shareOpenDeepLink: URL? {
+        var components = URLComponents()
+        components.scheme = urlScheme
+        components.host = "share-open"
+        return components.url
+    }
+
+    static func isShareOpenDeepLink(_ url: URL) -> Bool {
+        url.scheme == urlScheme && url.host == "share-open"
+    }
+
+    #endif
+
     static func bookmarkID(fromDeepLink url: URL) -> UUID? {
         guard url.scheme == urlScheme, url.host == "open" else { return nil }
         let idString = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -106,6 +151,14 @@ enum BrowserHubShared {
         return idString.flatMap(UUID.init(uuidString:))
     }
 }
+
+#if !PUBLIC_BUILD
+/// 共有シートから本体へ渡す「開く予定のURL」。URL以外は保持しない。
+struct PendingShareOpen: Codable, Equatable {
+    var urlString: String
+    var createdAt: Date = Date()
+}
+#endif
 
 /// 起動先ブラウザ。rawValue は画面表示と保存データの両方に使うため変更しないこと。
 enum TargetBrowser: String, CaseIterable, Codable, Identifiable {
@@ -206,6 +259,33 @@ enum URLConversion {
             return url
         }
         return URL(string: trimmed)
+    }
+
+    /// http/httpsのWeb URLだけを受け付ける。スキームなしはhttpsを補う。
+    /// javascript: / file: など他スキームは拒否する（共有シート経由の悪用防止）。
+    static func webURL(from text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let colon = trimmed.firstIndex(of: ":") {
+            let prefix = trimmed[..<colon].lowercased()
+            let rest = trimmed[trimmed.index(after: colon)...]
+            let isSchemeLike = prefix.allSatisfy { $0.isLetter || $0.isNumber || "+-.".contains($0) }
+                && prefix.first?.isLetter == true
+            // "example.com:8080" のようなホスト:ポートはスキームではない
+            if isSchemeLike && !prefix.contains(".") && prefix != "http" && prefix != "https" {
+                return nil
+            }
+            if (prefix == "http" || prefix == "https") && !rest.hasPrefix("//") {
+                return nil
+            }
+        }
+        guard let url = normalizedURL(from: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host != nil else {
+            return nil
+        }
+        return url
     }
 
     /// 入力URLを、指定ブラウザで開くためのURLへ変換する。

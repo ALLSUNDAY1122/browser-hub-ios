@@ -30,6 +30,11 @@ final class ShareViewController: UIViewController {
                 },
                 onCancel: { [weak self] in
                     self?.finish()
+                },
+                onOpen: { [weak self] urlString in
+                    #if !PUBLIC_BUILD
+                    self?.openInMainApp(urlString: urlString)
+                    #endif
                 }
             )
             let host = UIHostingController(rootView: view)
@@ -40,6 +45,31 @@ final class ShareViewController: UIViewController {
             host.didMove(toParent: self)
         }
     }
+
+    #if !PUBLIC_BUILD
+    /// 内部版のみ：共有URLをApp Groupへ保存し、本体アプリを起動して
+    /// プロファイル選択画面を出させる。http/https以外は開かない。
+    private func openInMainApp(urlString: String) {
+        guard BrowserHubShared.savePendingShareOpen(urlString: urlString),
+              let deepLink = BrowserHubShared.shareOpenDeepLink else {
+            finish()
+            return
+        }
+        // Share ExtensionからはextensionContext.openが効かないため、
+        // レスポンダチェーン経由で本体アプリのURLスキームを開く。
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let application = current as? UIApplication {
+                application.open(deepLink, options: [:]) { [weak self] _ in
+                    self?.finish()
+                }
+                return
+            }
+            responder = current.next
+        }
+        finish()
+    }
+    #endif
 
     private func finish() {
         extensionContext?.completeRequest(returningItems: nil)
@@ -109,15 +139,18 @@ struct ShareFormView: View {
 
     let onSave: (String, String, TargetBrowser, String, UUID?) -> Void
     let onCancel: () -> Void
+    let onOpen: (String) -> Void
 
     init(initialTitle: String, initialURL: String, receivedKind: String,
          onSave: @escaping (String, String, TargetBrowser, String, UUID?) -> Void,
-         onCancel: @escaping () -> Void) {
+         onCancel: @escaping () -> Void,
+         onOpen: @escaping (String) -> Void = { _ in }) {
         _title = State(initialValue: initialTitle)
         _urlString = State(initialValue: initialURL)
         self.receivedKind = receivedKind
         self.onSave = onSave
         self.onCancel = onCancel
+        self.onOpen = onOpen
     }
 
     var body: some View {
@@ -133,6 +166,19 @@ struct ShareFormView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
+                #if !PUBLIC_BUILD
+                Section("今すぐ開く（内部版）") {
+                    Button {
+                        onOpen(urlString)
+                    } label: {
+                        Label("共有URLを開くプロファイルを選ぶ", systemImage: "person.crop.circle.badge.checkmark")
+                    }
+                    .disabled(URLConversion.webURL(from: urlString) == nil)
+                    Text("本体アプリが開き、開く前にプロファイル（色＋名前）を選べます。ブックマークには保存されません。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                #endif
                 Section("登録設定") {
                     Picker("開くプロファイル", selection: $profileID) {
                         ForEach(profiles) { profile in
