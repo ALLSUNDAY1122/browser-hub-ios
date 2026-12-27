@@ -81,10 +81,20 @@ final class TabStore: ObservableObject {
     /// タブ一覧のサムネイル用ページ画像。メモリだけに置き、保存しない
     /// （アプリを閉じると消える）。
     @Published var snapshots: [UUID: UIImage] = [:]
+    #if !PUBLIC_BUILD
+    /// 広告ブロック（内部版試行）。既定はオフ。公開版には存在しない。
+    @Published var adBlockEnabled = false
+    /// 広告ブロックを止める例外サイトのホスト一覧（内部版試行）。
+    @Published var adBlockExceptionHosts: [String] = []
+    #endif
 
     private static let tabsKey = "browserHub.tabs.v2"
     private static let selectedProfileKey = "browserHub.selectedProfileID.v2"
     private static let activeTabKey = "browserHub.activeTabID.v2"
+    #if !PUBLIC_BUILD
+    private static let adBlockEnabledKey = "browserHub.adBlock.enabled.v1"
+    private static let adBlockExceptionsKey = "browserHub.adBlock.exceptions.v1"
+    #endif
 
     /// 閲覧履歴。ナビゲーション完了時にここへ記録する。
     let historyStore = HistoryStore()
@@ -105,6 +115,17 @@ final class TabStore: ObservableObject {
         if let raw = UserDefaults.standard.string(forKey: Self.activeTabKey) {
             activeTabID = UUID(uuidString: raw)
         }
+        #if !PUBLIC_BUILD
+        adBlockEnabled = UserDefaults.standard.bool(forKey: Self.adBlockEnabledKey)
+        if let data = UserDefaults.standard.data(forKey: Self.adBlockExceptionsKey),
+           let hosts = try? JSONDecoder().decode([String].self, from: data) {
+            adBlockExceptionHosts = AdBlockRules.normalizedExceptionHosts(hosts)
+        }
+        if adBlockEnabled {
+            // 最初のページ読み込み前にルールを用意しておく
+            Task { await refreshAdBlockRules() }
+        }
+        #endif
     }
 
     // MARK: - タブのサムネイル（メモリのみ）
@@ -289,12 +310,29 @@ final class TabStore: ObservableObject {
         if tab.isDesktopMode {
             webView.customUserAgent = Self.desktopUserAgent
         }
-        if let html = tab.htmlContent {
-            // 審査用デモ：固定のbaseURLで読み込み、保存先はプロファイルのデータストアになる
-            webView.loadHTMLString(html, baseURL: DemoPage.baseURL)
-        } else if let url = tab.url {
-            webView.load(URLRequest(url: url))
+        let loadInitial = {
+            if let html = tab.htmlContent {
+                // 審査用デモ：固定のbaseURLで読み込み、保存先はプロファイルのデータストアになる
+                webView.loadHTMLString(html, baseURL: DemoPage.baseURL)
+            } else if let url = tab.url {
+                webView.load(URLRequest(url: url))
+            }
         }
+        #if !PUBLIC_BUILD
+        if adBlockEnabled && AdBlockRuleCompiler.shared.compiledIdentifier != adBlockIdentifier {
+            // ルールのコンパイルが終わってから読み込み、初回から効かせる。
+            // 失敗しても読み込み自体は止めない（refresh側でログに残す）。
+            Task { @MainActor [weak self] in
+                await self?.refreshAdBlockRules()
+                loadInitial()
+            }
+        } else {
+            applyAdBlock(to: webView)
+            loadInitial()
+        }
+        #else
+        loadInitial()
+        #endif
         return webView
     }
 
@@ -302,6 +340,95 @@ final class TabStore: ObservableObject {
         webViews[tab.id]?.load(URLRequest(url: url))
         updateTab(id: tab.id, url: url, title: nil)
     }
+
+    #if !PUBLIC_BUILD
+    // MARK: - 広告ブロック（内部版試行）
+
+    var adBlockIdentifier: String {
+        AdBlockRules.identifier(exceptionHosts: adBlockExceptionHosts)
+    }
+
+    func isAdBlockExcepted(host: String) -> Bool {
+        let host = host.lowercased()
+        return adBlockExceptionHosts.contains { host == $0 || host.hasSuffix(".\($0)") }
+    }
+
+    /// オン／オフを切り替え、キャッシュ済みWebViewへ即時反映する。
+    /// 読み込み済みページへの反映は次回の読み込みから（再読み込みは強制しない）。
+    func setAdBlockEnabled(_ enabled: Bool) {
+        guard adBlockEnabled != enabled else { return }
+        adBlockEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.adBlockEnabledKey)
+        log("広告ブロック（内部版試行）\(enabled ? "オン" : "オフ")")
+        if enabled {
+            Task { await refreshAdBlockRules() }
+        } else {
+            webViews.values.forEach { applyAdBlock(to: $0) }
+        }
+    }
+
+    /// サイトごとの例外を切り替える。戻り値は切り替え後に例外かどうか。
+    @discardableResult
+    func toggleAdBlockException(host: String) -> Bool {
+        let host = host.lowercased()
+        if isAdBlockExcepted(host: host) {
+            adBlockExceptionHosts.removeAll { host == $0 || host.hasSuffix(".\($0)") }
+            persistAdBlockExceptions()
+            log("広告ブロック例外を解除: \(host)")
+            if adBlockEnabled { Task { await refreshAdBlockRules() } }
+            return false
+        }
+        adBlockExceptionHosts = AdBlockRules.normalizedExceptionHosts(adBlockExceptionHosts + [host])
+        persistAdBlockExceptions()
+        log("広告ブロック例外に追加: \(host)")
+        if adBlockEnabled { Task { await refreshAdBlockRules() } }
+        return true
+    }
+
+    func removeAdBlockException(host: String) {
+        adBlockExceptionHosts.removeAll { $0 == host.lowercased() }
+        persistAdBlockExceptions()
+        if adBlockEnabled { Task { await refreshAdBlockRules() } }
+    }
+
+    private func persistAdBlockExceptions() {
+        UserDefaults.standard.set(
+            try? JSONEncoder().encode(adBlockExceptionHosts),
+            forKey: Self.adBlockExceptionsKey
+        )
+    }
+
+    /// 現在の例外リストでルールをコンパイルし、キャッシュ済みWebViewの
+    /// ルールリストを差し替える。途中で設定が変わったら古い結果は捨てる。
+    func refreshAdBlockRules() async {
+        guard adBlockEnabled else {
+            webViews.values.forEach { applyAdBlock(to: $0) }
+            return
+        }
+        let identifier = adBlockIdentifier
+        do {
+            try await AdBlockRuleCompiler.shared.compile(
+                identifier: identifier,
+                json: AdBlockRules.ruleJSON(exceptionHosts: adBlockExceptionHosts)
+            )
+        } catch {
+            log("広告ブロックのルール作成に失敗: \(error.localizedDescription)")
+            return
+        }
+        guard adBlockEnabled, adBlockIdentifier == identifier else { return }
+        webViews.values.forEach { applyAdBlock(to: $0) }
+    }
+
+    private func applyAdBlock(to webView: WKWebView) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllContentRuleLists()
+        if adBlockEnabled,
+           AdBlockRuleCompiler.shared.compiledIdentifier == adBlockIdentifier,
+           let list = AdBlockRuleCompiler.shared.compiledList {
+            controller.add(list)
+        }
+    }
+    #endif
 
     // MARK: - ログ
 

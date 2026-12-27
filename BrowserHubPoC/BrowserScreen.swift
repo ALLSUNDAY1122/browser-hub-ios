@@ -24,6 +24,9 @@ struct BrowserScreen: View {
     @State private var findMatchCount: Int?
     @State private var findCurrentIndex = 0
     @FocusState private var findFieldFocused: Bool
+    #if !PUBLIC_BUILD
+    @State private var showAdBlockReloadPrompt = false
+    #endif
 
     private var webView: WKWebView {
         tabStore.webView(for: tab, profile: profile)
@@ -113,6 +116,14 @@ struct BrowserScreen: View {
                 }
             )
         }
+        #if !PUBLIC_BUILD
+        .alert("広告ブロックの設定を変更しました", isPresented: $showAdBlockReloadPrompt) {
+            Button("再読み込み") { tabStore.reload(tab) }
+            Button("あとで", role: .cancel) {}
+        } message: {
+            Text("このサイトへの反映には再読み込みが必要です。")
+        }
+        #endif
     }
 
     /// 外部リンク着地時に「どのプロファイルで開いたか」を大きく示すバナー。
@@ -320,6 +331,20 @@ struct BrowserScreen: View {
                         systemImage: tab.isDesktopMode ? "checkmark.circle.fill" : "desktopcomputer"
                     )
                 }
+                #if !PUBLIC_BUILD
+                if let host = webView.url?.host {
+                    Button {
+                        tabStore.toggleAdBlockException(host: host)
+                        showAdBlockReloadPrompt = true
+                    } label: {
+                        Label(
+                            "このサイトでは広告ブロックを止める",
+                            systemImage: tabStore.isAdBlockExcepted(host: host)
+                                ? "checkmark.circle.fill" : "shield.slash"
+                        )
+                    }
+                }
+                #endif
                 Section("外部ブラウザで開く") {
                     ForEach(TargetBrowser.allCases) { browser in
                         Button(browser.rawValue) {
