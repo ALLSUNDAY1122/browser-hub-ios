@@ -139,8 +139,10 @@ final class AdBlockRuleCompiler {
         if let compiledList, compiledIdentifier == identifier {
             return compiledList
         }
-        let list = try await WKContentRuleListStore.default()
-            .compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json)
+        guard let list = try await WKContentRuleListStore.default()
+            .compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) else {
+            throw NSError(domain: "AdBlock", code: 1, userInfo: [NSLocalizedDescriptionKey: "content rule list compilation returned nil"])
+        }
         compiledList = list
         compiledIdentifier = identifier
         return list
