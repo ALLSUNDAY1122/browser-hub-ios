@@ -1,8 +1,9 @@
-# EAS build + TestFlight submit for Browser Hub.
-# Trigger: push to release/eas-command.json (same pattern as pitari-resize),
-# or manual workflow_dispatch. Requires repository secret EXPO_TOKEN.
-# The iOS build itself runs on EAS (custom build .eas/build/ios.yml);
-# this job only starts it and waits for the result.
+# EAS local build + TestFlight submit for Browser Hub.
+# Trigger: push to release/eas-command.json, or manual workflow_dispatch.
+# The iOS build runs on the GitHub Actions macOS runner via
+# `eas build --local`, so it does NOT consume the EAS cloud build quota.
+# Requires repository secret EXPO_TOKEN (signing credentials are fetched
+# from EAS).
 name: EAS Build (Browser Hub)
 
 on:
@@ -11,12 +12,28 @@ on:
     paths:
       - release/eas-command.json
 
+permissions:
+  contents: read
+
+concurrency:
+  group: eas-build-browser-hub
+  cancel-in-progress: false
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_NO_VCS: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26 if available
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XCODE26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE26" ]; then sudo xcode-select -s "$XCODE26"; fi
+          xcodebuild -version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,15 +41,18 @@ jobs:
         run: npm ci
       - name: Install EAS CLI
         run: npm install --global eas-cli@latest
-      - name: EAS build + submit to TestFlight
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      - name: Verify Expo account
+        run: eas whoami
+      - name: Build IPA locally (no EAS cloud quota) and submit
         run: |
+          set -e
           PROFILE=$(jq -r '.profile // "production"' release/eas-command.json)
+          echo "profile=$PROFILE"
           if [ "$PROFILE" = "public-submit" ]; then
             eas submit --platform ios --profile public --latest --non-interactive
           elif [ "$PROFILE" = "production" ] || [ "$PROFILE" = "public" ]; then
-            eas build --platform ios --profile "$PROFILE" --non-interactive --auto-submit
+            eas build --platform ios --profile "$PROFILE" --local --non-interactive --output ./browser-hub.ipa
+            eas submit --platform ios --profile "$PROFILE" --path ./browser-hub.ipa --non-interactive
           else
-            eas build --platform ios --profile "$PROFILE" --non-interactive
+            eas build --platform ios --profile "$PROFILE" --local --non-interactive --output ./browser-hub.ipa
           fi
