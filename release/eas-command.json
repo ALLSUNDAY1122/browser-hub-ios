@@ -1,1 +1,1 @@
-{"request_id": "browserhub-internal-20261227-15", "profile": "production", "note": "Internal 1.0.0 (15): ad-block trial merged, local macOS runner build (2026-12-27)."}
+{"request_id": "rea-browser-core-check-20261228", "profile": "public-test", "note": "Compile/test only check for internal/rea-browser-core. No TestFlight submission."}
