@@ -86,6 +86,10 @@ final class TabStore: ObservableObject {
     @Published var adBlockEnabled = false
     /// 広告ブロックを止める例外サイトのホスト一覧（内部版試行）。
     @Published var adBlockExceptionHosts: [String] = []
+    /// REA browser-core埋め込み試行（内部版のみ）。既定はオフで、
+    /// オンでもshadow mode（記録とsuggestのログのみ、UI変更なし）。
+    @Published var reaShadowEnabled = false
+    private var reaCores: [UUID: REABrowserCore] = [:]
     #endif
 
     private static let tabsKey = "browserHub.tabs.v2"
@@ -94,6 +98,7 @@ final class TabStore: ObservableObject {
     #if !PUBLIC_BUILD
     private static let adBlockEnabledKey = "browserHub.adBlock.enabled.v1"
     private static let adBlockExceptionsKey = "browserHub.adBlock.exceptions.v1"
+    private static let reaShadowEnabledKey = "browserHub.rea.browserCoreShadow.enabled.v1"
     #endif
 
     /// 閲覧履歴。ナビゲーション完了時にここへ記録する。
@@ -125,6 +130,7 @@ final class TabStore: ObservableObject {
             // 最初のページ読み込み前にルールを用意しておく
             Task { await refreshAdBlockRules() }
         }
+        reaShadowEnabled = UserDefaults.standard.bool(forKey: Self.reaShadowEnabledKey)
         #endif
     }
 
@@ -244,7 +250,40 @@ final class TabStore: ObservableObject {
     func recordHistory(profileID: UUID, url: URL?, title: String?) {
         guard let url else { return }
         historyStore.record(profileID: profileID, url: url, title: title)
+        #if !PUBLIC_BUILD
+        reaShadowRecordVisit(profileID: profileID, url: url)
+        #endif
     }
+
+    #if !PUBLIC_BUILD
+    // MARK: - REA browser-core埋め込み試行（内部版のみ・shadow mode）
+
+    func setREAShadowEnabled(_ enabled: Bool) {
+        guard reaShadowEnabled != enabled else { return }
+        reaShadowEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.reaShadowEnabledKey)
+        if !enabled { reaCores.removeAll() }
+        log("REA browser-core shadow \(enabled ? "オン" : "オフ")")
+    }
+
+    private func reaCore(for profileID: UUID) -> REABrowserCore? {
+        if let core = reaCores[profileID] { return core }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let directory = base.appendingPathComponent("rea-browser-core/\(profileID.uuidString)")
+        let core = REABrowserCore(profileID: profileID.uuidString, directory: directory)
+        reaCores[profileID] = core
+        return core
+    }
+
+    private func reaShadowRecordVisit(profileID: UUID, url: URL) {
+        guard reaShadowEnabled, let core = reaCore(for: profileID) else { return }
+        let day = Date().timeIntervalSince1970 / 86400
+        guard core.recordVisit(url: url.absoluteString, day: day) else { return }
+        core.snapshot()
+        let top = core.suggest(limit: 3).map(\.url).joined(separator: ", ")
+        log("REA shadow suggest: \(top)")
+    }
+    #endif
 
     /// 審査用デモページを現在のプロファイルのタブで開く。
     /// 同じプロファイルにデモタブがあればそれを前面化する。

@@ -1,0 +1,112 @@
+#if !PUBLIC_BUILD
+import Foundation
+import JavaScriptCore
+
+/// REA browser-core (account01) JavaScriptCore embedding trial.
+/// Internal build only, default OFF, shadow mode: records visits and
+/// logs suggestions without changing any UI or existing history data.
+/// The JS logic is the verbatim account01 bundle in BrowserCoreJS.swift;
+/// Swift only bridges io (per-profile slot files) and calls.
+@MainActor
+final class REABrowserCore {
+    struct Suggestion: Equatable {
+        var url: String
+        var visitCount: Int
+        var bookmarked: Bool
+        var frecency: Double
+    }
+
+    private let context: JSContext
+    private let core: JSValue
+    let profileID: String
+
+    /// - Parameter directory: per-profile directory holding slot-a/slot-b.
+    init?(profileID: String, directory: URL) {
+        guard let context = JSContext() else { return nil }
+        self.context = context
+        self.profileID = profileID
+        context.exceptionHandler = { _, exception in
+            NSLog("[REA] JS exception: %@", exception?.toString() ?? "unknown")
+        }
+        let readBlock: @convention(block) (String) -> String? = { name in
+            let url = directory.appendingPathComponent(name)
+            return (try? Data(contentsOf: url))?.base64EncodedString()
+        }
+        let writeBlock: @convention(block) (String, String) -> Void = { name, base64 in
+            guard let data = Data(base64Encoded: base64) else { return }
+            try? FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            try? data.write(to: directory.appendingPathComponent(name), options: .atomic)
+        }
+        context.setObject(readBlock, forKeyedSubscript: "__reaRead" as NSString)
+        context.setObject(writeBlock, forKeyedSubscript: "__reaWrite" as NSString)
+        context.evaluateScript(REABrowserCoreJS.source)
+        context.evaluateScript("""
+        var __reaIO = {
+          read: function(name) {
+            var b = __reaRead(name);
+            return b ? Uint8Array.from(atob(b), function(c) { return c.charCodeAt(0); }) : null;
+          },
+          write: function(name, bytes) {
+            var s = "";
+            for (var i = 0; i < bytes.length; i += 8192) {
+              s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+            }
+            __reaWrite(name, btoa(s));
+          }
+        };
+        """)
+        guard let factory = context.objectForKeyedSubscript("REABrowserCore"),
+              let browserCore = factory.objectForKeyedSubscript("BrowserCore"),
+              let io = context.objectForKeyedSubscript("__reaIO"),
+              let core = browserCore.construct(withArguments: [["io": io, "profileId": profileID]])
+        else { return nil }
+        self.core = core
+    }
+
+    @discardableResult
+    func recordVisit(url: String, day: Double, type: String = "link") -> Bool {
+        let result = core.invokeMethod(
+            "recordVisit", withArguments: [url, ["day": day, "type": type]])
+        return result?.objectForKeyedSubscript("ok")?.toBool() ?? false
+    }
+
+    @discardableResult
+    func openTab(url: String) -> Bool {
+        let result = core.invokeMethod("openTab", withArguments: [url])
+        return result?.objectForKeyedSubscript("ok")?.toBool() ?? false
+    }
+
+    func suggest(limit: Int = 10) -> [Suggestion] {
+        guard let result = core.invokeMethod("suggest", withArguments: [limit]),
+              let rows = result.toArray() as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            guard let url = row["url"] as? String else { return nil }
+            return Suggestion(
+                url: url,
+                visitCount: (row["visitCount"] as? NSNumber)?.intValue ?? 0,
+                bookmarked: (row["bookmarked"] as? NSNumber)?.boolValue ?? false,
+                frecency: (row["frecency"] as? NSNumber)?.doubleValue ?? 0)
+        }
+    }
+
+    @discardableResult
+    func snapshot() -> Int? {
+        let result = core.invokeMethod("snapshot", withArguments: [])
+        return result?.objectForKeyedSubscript("generation")?.toNumber()?.intValue
+    }
+
+    /// Restore decision for a profile without adopting the core:
+    /// "offer" / "auto-restore" / "ask-user" / "none" / "profile-mismatch".
+    static func restoreDecision(profileID: String, directory: URL) -> String {
+        guard let probe = REABrowserCore(profileID: profileID, directory: directory) else {
+            return "none"
+        }
+        let script = """
+        REABrowserCore.BrowserCore.restore(
+          { io: __reaIO, profileId: \(String(reflecting: profileID)) }).decision
+        """
+        return probe.context.evaluateScript(script)?.toString() ?? "none"
+    }
+}
+#endif

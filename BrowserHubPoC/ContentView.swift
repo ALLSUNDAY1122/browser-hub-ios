@@ -62,6 +62,7 @@ struct ContentView: View {
                 #if !PUBLIC_BUILD
                 loginExportSection
                 adBlockSection
+                reaShadowSection
                 #endif
                 logSection
             }
@@ -705,6 +706,21 @@ struct ContentView: View {
                     }
                 }
             }
+        }
+    }
+    // MARK: - REA browser-core埋め込み試行（内部版のみ）
+
+    private var reaShadowSection: some View {
+        Section("REA試行（内部版のみ）") {
+            Toggle(isOn: Binding(
+                get: { tabStore.reaShadowEnabled },
+                set: { tabStore.setREAShadowEnabled($0) }
+            )) {
+                Label("browser-core shadow mode", systemImage: "flask")
+            }
+            Text("既定はオフです。オンでも記録と候補（suggest）のログだけで、表示や既存の履歴には影響しません。公開版にはありません。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
     #endif
