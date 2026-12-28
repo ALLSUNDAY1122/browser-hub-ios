@@ -78,6 +78,81 @@ final class REABrowserCore {
             return out;
           };
         }
+        if (typeof URL === "undefined") {
+          // Minimal WHATWG URL subset used by browser-core/urlnorm:
+          // protocol, username/password, host, pathname, search, hash,
+          // searchParams.entries/append, href. Throws on unparseable input.
+          globalThis.URL = class {
+            constructor(input) {
+              var m = /^([A-Za-z][A-Za-z0-9+.-]*):([\s\S]*)$/.exec(String(input).trim());
+              if (!m) throw new TypeError("Invalid URL");
+              this.protocol = m[1].toLowerCase() + ":";
+              var rest = m[2];
+              this.username = ""; this.password = ""; this.host = "";
+              this.pathname = ""; this._search = ""; this._hash = "";
+              if (rest.startsWith("//")) {
+                rest = rest.slice(2);
+                var end = rest.search(/[/?#]/);
+                var authority = end < 0 ? rest : rest.slice(0, end);
+                rest = end < 0 ? "" : rest.slice(end);
+                var at = authority.lastIndexOf("@");
+                if (at >= 0) {
+                  var ui = authority.slice(0, at);
+                  authority = authority.slice(at + 1);
+                  var colon = ui.indexOf(":");
+                  this.username = colon < 0 ? ui : ui.slice(0, colon);
+                  this.password = colon < 0 ? "" : ui.slice(colon + 1);
+                }
+                if (!authority) throw new TypeError("Invalid URL");
+                this.host = authority.toLowerCase();
+              }
+              var hashAt = rest.indexOf("#");
+              if (hashAt >= 0) { this._hash = rest.slice(hashAt + 1); rest = rest.slice(0, hashAt); }
+              var qAt = rest.indexOf("?");
+              if (qAt >= 0) { this._search = rest.slice(qAt + 1); rest = rest.slice(0, qAt); }
+              this.pathname = rest;
+              if (this.host && !this.pathname) this.pathname = "/";
+              var self = this;
+              this.searchParams = {
+                entries: function() {
+                  var pairs = [];
+                  if (self._search) {
+                    self._search.split("&").forEach(function(p) {
+                      var eq = p.indexOf("=");
+                      var k = eq < 0 ? p : p.slice(0, eq);
+                      var v = eq < 0 ? "" : p.slice(eq + 1);
+                      pairs.push([decodeURIComponent(k.replace(/\+/g, " ")),
+                                  decodeURIComponent(v.replace(/\+/g, " "))]);
+                    });
+                  }
+                  return pairs[Symbol.iterator]();
+                },
+                append: function(k, v) {
+                  var pair = encodeURIComponent(k) + "=" + encodeURIComponent(v);
+                  self._search = self._search ? self._search + "&" + pair : pair;
+                }
+              };
+            }
+            get search() { return this._search ? "?" + this._search : ""; }
+            set search(v) { this._search = String(v).replace(/^\?/, ""); }
+            get hash() { return this._hash ? "#" + this._hash : ""; }
+            set hash(v) { this._hash = String(v).replace(/^#/, ""); }
+            get href() {
+              var out = this.protocol;
+              if (this.host) {
+                out += "//";
+                if (this.username || this.password) {
+                  out += this.username + (this.password ? ":" + this.password : "") + "@";
+                }
+                out += this.host;
+              }
+              out += this.pathname;
+              if (this._search) out += "?" + this._search;
+              if (this._hash) out += "#" + this._hash;
+              return out;
+            }
+          };
+        }
         if (typeof TextDecoder === "undefined") {
           globalThis.TextDecoder = class {
             decode(bytes) {
