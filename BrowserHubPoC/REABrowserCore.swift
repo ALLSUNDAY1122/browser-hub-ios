@@ -84,7 +84,7 @@ final class REABrowserCore {
           // searchParams.entries/append, href. Throws on unparseable input.
           globalThis.URL = class {
             constructor(input) {
-              var m = /^([A-Za-z][A-Za-z0-9+.-]*):([\s\S]*)$/.exec(String(input).trim());
+              var m = /^([A-Za-z][A-Za-z0-9+.-]*):([\\s\\S]*)$/.exec(String(input).trim());
               if (!m) throw new TypeError("Invalid URL");
               this.protocol = m[1].toLowerCase() + ":";
               var rest = m[2];
@@ -121,8 +121,8 @@ final class REABrowserCore {
                       var eq = p.indexOf("=");
                       var k = eq < 0 ? p : p.slice(0, eq);
                       var v = eq < 0 ? "" : p.slice(eq + 1);
-                      pairs.push([decodeURIComponent(k.replace(/\+/g, " ")),
-                                  decodeURIComponent(v.replace(/\+/g, " "))]);
+                      pairs.push([decodeURIComponent(k.replace(/\\+/g, " ")),
+                                  decodeURIComponent(v.replace(/\\+/g, " "))]);
                     });
                   }
                   return pairs[Symbol.iterator]();
@@ -134,7 +134,7 @@ final class REABrowserCore {
               };
             }
             get search() { return this._search ? "?" + this._search : ""; }
-            set search(v) { this._search = String(v).replace(/^\?/, ""); }
+            set search(v) { this._search = String(v).replace(/^\\?/, ""); }
             get hash() { return this._hash ? "#" + this._hash : ""; }
             set hash(v) { this._hash = String(v).replace(/^#/, ""); }
             get href() {
