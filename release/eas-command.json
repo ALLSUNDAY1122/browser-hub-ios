@@ -1,1 +1,1 @@
-{"request_id": "rea-browser-core-check-20261228-6", "profile": "public-test", "note": "Compile/test only recheck after TextEncoder, btoa/atob and URL polyfills. No TestFlight submission."}
+{"request_id": "rea-browser-core-check-20261228-7", "profile": "public-test", "note": "Compile/test only recheck after TextEncoder, btoa/atob and URL polyfills. No TestFlight submission."}
