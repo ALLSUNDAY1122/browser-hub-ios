@@ -54,6 +54,30 @@ final class REABrowserCore {
             }
           };
         }
+        if (typeof btoa === "undefined") {
+          var __reaB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+          globalThis.btoa = function(str) {
+            var out = "";
+            for (var i = 0; i < str.length; i += 3) {
+              var a = str.charCodeAt(i), b = i + 1 < str.length ? str.charCodeAt(i + 1) : 0,
+                  c = i + 2 < str.length ? str.charCodeAt(i + 2) : 0;
+              out += __reaB64[a >> 2] + __reaB64[((a & 3) << 4) | (b >> 4)] +
+                (i + 1 < str.length ? __reaB64[((b & 15) << 2) | (c >> 6)] : "=") +
+                (i + 2 < str.length ? __reaB64[c & 63] : "=");
+            }
+            return out;
+          };
+          globalThis.atob = function(str) {
+            var out = "", buf = 0, bits = 0;
+            for (var i = 0; i < str.length; i++) {
+              var v = __reaB64.indexOf(str[i]);
+              if (v < 0) continue;
+              buf = (buf << 6) | v; bits += 6;
+              if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 255); }
+            }
+            return out;
+          };
+        }
         if (typeof TextDecoder === "undefined") {
           globalThis.TextDecoder = class {
             decode(bytes) {
