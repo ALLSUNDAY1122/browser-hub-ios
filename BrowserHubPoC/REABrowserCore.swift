@@ -40,6 +40,32 @@ final class REABrowserCore {
         }
         context.setObject(readBlock, forKeyedSubscript: "__reaRead" as NSString)
         context.setObject(writeBlock, forKeyedSubscript: "__reaWrite" as NSString)
+
+        // JavaScriptCore has no TextEncoder/TextDecoder; session-store
+        // uses them for slot framing. Inject UTF-8 polyfills first.
+        context.evaluateScript("""
+        if (typeof TextEncoder === "undefined") {
+          globalThis.TextEncoder = class {
+            encode(str) {
+              var utf8 = unescape(encodeURIComponent(str));
+              var bytes = new Uint8Array(utf8.length);
+              for (var i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
+              return bytes;
+            }
+          };
+        }
+        if (typeof TextDecoder === "undefined") {
+          globalThis.TextDecoder = class {
+            decode(bytes) {
+              var s = "";
+              for (var i = 0; i < bytes.length; i += 8192) {
+                s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+              }
+              return decodeURIComponent(escape(s));
+            }
+          };
+        }
+        """)
         context.evaluateScript(REABrowserCoreJS.source)
         context.evaluateScript("""
         var __reaIO = {
